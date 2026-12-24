@@ -72,7 +72,7 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 
 - Tugas baru ditempatkan mulai besok sampai H-3 sebelum deadline. Kalau tidak muat, hari ini dipakai dan jadwal lain yang longgar digeser. Jawabannya menyebut apa saja yang digeser.
 - Jadwal terlewat dipindah pada putaran worker berikutnya (paling lama sekitar 15 detik) dan tidak tampil lagi di jam lamanya. Kuning hanya di hari deadline.
-- Daftar jadwal di pulau bisa digeser ke tanggal mana pun dengan panah. Menekan nama harinya kembali ke hari ini.
+- Daftar jadwal di pulau bisa digeser ke tanggal mana pun dengan panah. Menekan nama harinya kembali ke hari ini. Mengklik baris yang sudah terpilih membuka form ubah.
 - Jadwal bisa diubah dari pulau lewat **Ubah**, memakai form yang sama dengan web.
 - Kolom tanggal dan jam dibatasi selebar layarnya. Lolos di Edge pada lebar 320 sampai 1280 px. Safari di iPhone belum dicoba.
 - Tes: 74 tes unit, 41 tes integrasi, dan 14 langkah browser baru. Tes browser lama untuk tugas, jadwal, suara, pengingat, rutinitas, dan pulau juga lolos.

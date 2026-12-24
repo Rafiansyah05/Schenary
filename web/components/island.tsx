@@ -12,7 +12,7 @@ import { addDays, dayName, dayOf, moment, timeOf, timeRange, today } from "@/lib
 import { type Turn, isWaiting, useTurns } from "@/lib/turns";
 import type { Block, Task } from "@/lib/types";
 import { stopSpeaking, unlockVoice } from "@/lib/voice";
-import { Agenda } from "./agenda";
+import { Agenda, EDIT_HINT } from "./agenda";
 import { BlockActions } from "./block-actions";
 import { Composer } from "./composer";
 import { BackIcon, ChevronIcon, CloseIcon, LateIcon, MicIcon, ScheduleIcon } from "./icons";
@@ -138,6 +138,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
   const [ahead, setAhead] = useState<number | null>(null);
   const [picked, setPicked] = useState<Block | null>(null);
   const [editing, setEditing] = useState<Task | null>(null);
+  const [opening, setOpening] = useState(false);
   const notice = useNotice();
   const { tall, measure } = useTall();
   const panel = useRef<HTMLElement>(null);
@@ -163,9 +164,16 @@ function Schedule({ tucked, onTuck }: Tuck) {
   }
 
   async function edit(block: Block) {
+    if (opening) return;
+    setOpening(true);
     const task = await findTask(block.task_id);
-    if (task) setEditing(task);
-    else notify("Tugas ini tidak ditemukan.", true);
+    setOpening(false);
+    if (task) {
+      setEditing(task);
+      return;
+    }
+    setPicked(null);
+    notify("Tugas ini belum bisa dibuka. Coba lagi.", true);
   }
 
   function finishEditing() {
@@ -231,6 +239,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
                 chosen && (
                   <Current
                     block={chosen}
+                    opening={opening}
                     onEdit={() => void edit(chosen)}
                     onFinish={ahead === null ? close : () => setPicked(null)}
                   />
@@ -243,6 +252,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
                   stuck={ahead === 0 && data ? data.stuck : []}
                   selected={chosen?.id}
                   onSelect={setPicked}
+                  onOpen={(block) => void edit(block)}
                   onEdit={setEditing}
                 />
               )}
@@ -287,9 +297,9 @@ function Schedule({ tucked, onTuck }: Tuck) {
   );
 }
 
-type CurrentProps = { block: Block; onEdit: () => void; onFinish: () => void };
+type CurrentProps = { block: Block; opening: boolean; onEdit: () => void; onFinish: () => void };
 
-function Current({ block, onEdit, onFinish }: CurrentProps) {
+function Current({ block, opening, onEdit, onFinish }: CurrentProps) {
   return (
     <div className="flex items-center gap-2">
       <h1 className="min-w-0 grow">
@@ -297,6 +307,7 @@ function Current({ block, onEdit, onFinish }: CurrentProps) {
           type="button"
           className="group block min-h-11 w-full rounded-xl px-1.5 text-left -outline-offset-2 hover:bg-surface active:opacity-70"
           title={block.title}
+          aria-busy={opening}
           onClick={onEdit}
         >
           <span className="block truncate text-base leading-snug font-medium">{block.title}</span>
@@ -305,9 +316,7 @@ function Current({ block, onEdit, onFinish }: CurrentProps) {
           >
             {block.late && <LateIcon />}
             {timeRange(block.starts_at, block.ends_at)}
-            <span className="ml-1.5 text-ink underline decoration-field underline-offset-4 group-hover:decoration-current">
-              Ubah
-            </span>
+            <span className={`${EDIT_HINT} ml-1.5 group-hover:decoration-current`}>{opening ? "Membuka" : "Ubah"}</span>
           </span>
         </button>
       </h1>

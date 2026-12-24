@@ -10,15 +10,18 @@ import { StuckCard } from "./stuck-card";
 
 const ROW = "flex min-h-11 w-full items-baseline gap-3 rounded-xl px-1.5 py-2.5 text-left";
 
+export const EDIT_HINT = "text-ink underline decoration-field underline-offset-4";
+
 type AgendaProps = {
   day: string;
   stuck: Stuck[];
   selected?: string;
   onSelect: (block: Block) => void;
+  onOpen: (block: Block) => void;
   onEdit: (task: Task) => void;
 };
 
-export function Agenda({ day, stuck, selected, onSelect, onEdit }: AgendaProps) {
+export function Agenda({ day, stuck, selected, onSelect, onOpen, onEdit }: AgendaProps) {
   const week = weekData(mondayOf(day));
   const { data, error } = useResource(week);
   const blocks = data && blocksOn(data, day);
@@ -50,9 +53,10 @@ export function Agenda({ day, stuck, selected, onSelect, onEdit }: AgendaProps) 
                   type="button"
                   className={`${ROW} -outline-offset-2 hover:bg-surface active:opacity-70 aria-pressed:bg-surface-2`}
                   aria-pressed={block.id === selected}
-                  onClick={() => onSelect(block)}
+                  onClick={() => (block.id === selected ? onOpen(block) : onSelect(block))}
                 >
                   <Entry block={block} />
+                  {block.id === selected && <span className={`${EDIT_HINT} ml-auto shrink-0 text-[13px]`}>Ubah</span>}
                 </button>
               )}
             </li>
