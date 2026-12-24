@@ -47,11 +47,22 @@ pub fn moment(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
     match days {
         0 => format!("hari ini {clock}"),
         1 => format!("besok {clock}"),
-        _ => {
-            let month = MONTHS[local.month0() as usize];
-            format!("{}, {} {month} {clock}", day_name(&local), local.day())
-        }
+        _ => format!("{} {clock}", date(at)),
     }
+}
+
+pub fn date(at: DateTime<Utc>) -> String {
+    let local = wib(at);
+    let month = MONTHS[local.month0() as usize];
+    format!("{}, {} {month}", day_name(&local), local.day())
+}
+
+pub fn weekday_name(weekday: i16) -> &'static str {
+    usize::try_from(weekday - 1)
+        .ok()
+        .and_then(|index| DAYS.get(index))
+        .copied()
+        .unwrap_or_default()
 }
 
 pub fn calendar(now: DateTime<Utc>) -> Vec<String> {

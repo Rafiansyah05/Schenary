@@ -39,12 +39,14 @@ fn prompt_sistem_selalu_sama_agar_kena_cache() {
         "2026-12-23T07:00:00Z".parse().unwrap(),
         &[],
         &[],
+        &[],
         None,
         true,
     );
     let second = prompt::build(
         "dua",
         "2026-12-25T18:00:00Z".parse().unwrap(),
+        &[],
         &[],
         &[],
         None,

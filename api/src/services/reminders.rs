@@ -67,7 +67,7 @@ pub async fn tick(
             block: Some(due.block_id),
         })
         .collect();
-    let missed = plan::reschedule_missed(conn, owner, now).await?;
+    let missed = plan::keep_up(conn, owner, now).await?;
     if let Some(stuck) = missed.as_ref().filter(|stuck| !stuck.is_empty())
         && !is_quiet(&db::settings::quiet(conn, owner).await?, now)
     {

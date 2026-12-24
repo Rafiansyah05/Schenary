@@ -5,13 +5,17 @@ use uuid::Uuid;
 
 use crate::{
     ai::prompt::PastMessage,
-    domain::model::{MsgMode, Task},
+    domain::{
+        model::{MsgMode, Task},
+        routine::Routine,
+    },
 };
 
 #[derive(sqlx::FromRow)]
 pub struct Context {
     pub reply_mode: Option<MsgMode>,
     pub tasks: Json<Vec<Task>>,
+    pub routines: Json<Vec<Routine>>,
     pub history: Json<Vec<PastMessage>>,
     pub pending_question: Option<String>,
     pub pending_draft: Option<Value>,
@@ -28,11 +32,19 @@ pub async fn load_context(
             (select reply_mode from settings where user_id = $1) as reply_mode,
             (select coalesce(json_agg(t), '[]'::json) from (
                 select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                       miss_count, completed_at
+                       miss_count, completed_at, routine_id,
+                       (select min(b.starts_at) from schedule_blocks b
+                        where b.task_id = tasks.id and b.status in ('planned', 'in_progress'))
+                           as scheduled_at
                 from tasks
                 where user_id = $1 and status = 'active'
-                order by extensions.word_similarity(title, $2) desc, due_at nulls last
+                order by extensions.word_similarity(title, $2) desc, routine_id is not null,
+                         due_at nulls last
                 limit 20) t) as tasks,
+            (select coalesce(json_agg(r), '[]'::json) from (
+                select id, title, weekdays, start_time, duration_min, priority
+                from routines where user_id = $1
+                order by start_time, title) r) as routines,
             (select coalesce(json_agg(m order by m.created_at), '[]'::json) from (
                 select role, content, created_at from messages
                 where user_id = $1 order by created_at desc limit 4) m) as history,

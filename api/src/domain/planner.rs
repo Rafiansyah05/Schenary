@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{
     model::{Block, BlockStatus, Task},
     scheduler::{Board, Booking, Job, Placement, Problem, Rules, Span, round_up, sort_jobs},
+    time::day_start,
 };
 
 const SNOOZE_MINUTES: i64 = 30;
@@ -95,6 +96,12 @@ impl Planner {
 
     pub fn task(&self, id: Uuid) -> Option<&Task> {
         self.tasks.iter().find(|task| task.id == id)
+    }
+
+    pub fn occurrences(&self, routine_id: Uuid) -> impl Iterator<Item = &Task> {
+        self.tasks
+            .iter()
+            .filter(move |task| task.routine_id == Some(routine_id))
     }
 
     pub fn starts_at(&self, task_id: Uuid) -> Option<DateTime<Utc>> {
@@ -262,6 +269,7 @@ impl Planner {
             title: task.title.clone(),
             due_at: task.due_at,
             fixed_start: task.fixed_start,
+            not_before: task.routine_id.and(task.due_at).map(day_start),
             minutes: self.missing(task),
             priority: task.priority,
         }
@@ -422,6 +430,7 @@ mod tests {
             miss_count: 0,
             completed_at: None,
             scheduled_at: None,
+            routine_id: None,
         }
     }
 

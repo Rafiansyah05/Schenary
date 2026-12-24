@@ -59,6 +59,14 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 - Pulau menyala bersama Windows. Pendaftarannya ditulis installer lewat `desktop/installer.nsh`, dan dihapus oleh uninstaller bawaan Tauri.
 - Installer disajikan web dari `web/public/unduh/Schenary.exe`, dengan tombol unduh di **Atur** yang hanya tampil di Windows.
 
+## Rutinitas (24 Desember 2026)
+
+- Tugas berulang per hari, diatur di **Tugas** lalu **Rutinitas**, atau lewat teks dan VN. Tidak ada di PRD.
+- Tiap rutinitas membuat tugas biasa untuk hari ini sampai 6 hari ke depan. Worker menambah hari baru dan melepas hari yang sudah lewat.
+- AI sekarang menerima jadwal tiap tugas, supaya "undur sejam" bisa dihitung.
+- Migrasi `0002_routines.sql` diterapkan ke Supabase asli pada 24 Desember 2026.
+- Tes: 69 tes unit, 40 tes integrasi, 11 langkah browser rutinitas, dan 23 langkah browser pulau. Semuanya di Postgres lokal dengan AI dan suara tiruan.
+
 ## Perlu diperhatikan
 
 - Satu perjalanan bolak-balik ke database dari Indonesia sekitar 40 ms.

@@ -3,6 +3,7 @@ pub mod model;
 pub mod planner;
 pub mod reminder;
 pub mod reply;
+pub mod routine;
 pub mod scheduler;
 pub mod settings;
 pub mod time;

@@ -57,6 +57,7 @@ pub struct Task {
     #[serde(default)]
     #[sqlx(default)]
     pub scheduled_at: Option<DateTime<Utc>>,
+    pub routine_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

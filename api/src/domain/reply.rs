@@ -1,10 +1,11 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 
 use super::{
     model::{Block, MsgMode, Task, TaskStatus},
     planner::{Arrangement, Results},
+    routine::Routine,
     scheduler::{Placement, Problem, Span},
-    time::{clock, moment, range, wib},
+    time::{clock, date, moment, range, weekday_name, wib},
 };
 
 pub const EMPTY_SCHEDULE: &str = "Belum ada jadwal.";
@@ -31,6 +32,13 @@ impl Outcome {
             Some(TaskStatus::Active) | None => Self::Updated,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RoutineNote {
+    Created(Routine),
+    Updated(Routine),
+    Stopped(String),
 }
 
 pub fn mode_changed(mode: MsgMode) -> &'static str {
@@ -70,13 +78,20 @@ pub fn compose(changed: &[(Outcome, Task)], results: &Results, now: DateTime<Utc
 }
 
 pub fn problem(problem: &Problem, task: &Task, now: DateTime<Utc>) -> String {
+    let day = task
+        .routine_id
+        .and(task.due_at)
+        .map(|due| format!(" pada {}", date(due)))
+        .unwrap_or_default();
     match (problem, task.due_at) {
         (Problem::Deadline, Some(due)) => {
             format!("tidak muat sebelum deadline {}", moment(due, now))
         }
-        (Problem::Deadline | Problem::NoRoom, _) => "belum ada waktu kosong yang cukup".to_owned(),
-        (Problem::Past, _) => "jam mulainya sudah lewat".to_owned(),
-        (Problem::Conflict { with, .. }, _) => format!("jamnya bentrok dengan {with}"),
+        (Problem::Deadline | Problem::NoRoom, _) => {
+            format!("belum ada waktu kosong yang cukup{day}")
+        }
+        (Problem::Past, _) => format!("jam mulainya sudah lewat{day}"),
+        (Problem::Conflict { with, .. }, _) => format!("jamnya bentrok dengan {with}{day}"),
     }
 }
 
@@ -95,6 +110,43 @@ pub fn arranged(title: &str, arrangement: &Arrangement, now: DateTime<Utc>) -> S
         text.push_str(&format!(" Digeser: {}.", join(shifted)));
     }
     text
+}
+
+pub fn routine_saved(
+    note: &RoutineNote,
+    routine: &Routine,
+    first: Option<DateTime<Utc>>,
+    blocked: &[String],
+    now: DateTime<Utc>,
+) -> String {
+    let verb = match note {
+        RoutineNote::Updated(_) => "diperbarui",
+        _ => "jadi rutinitas",
+    };
+    let ends = routine.start_time + Duration::minutes(i64::from(routine.duration_min));
+    let mut text = format!(
+        "{} {verb}: {} {} sampai {}",
+        routine.title,
+        weekly(&routine.weekdays),
+        routine.start_time.format("%H.%M"),
+        ends.format("%H.%M")
+    );
+    if let Some(first) = first {
+        text.push_str(&format!(", berikutnya {}", moment(first, now)));
+    }
+    text.push('.');
+    if let [cause, others @ ..] = blocked {
+        text.push_str(&format!(" Belum dapat jadwal: {cause}"));
+        if !others.is_empty() {
+            text.push_str(&format!(", dan {} hari lain", others.len()));
+        }
+        text.push('.');
+    }
+    text
+}
+
+pub fn routine_stopped(title: &str) -> String {
+    format!("Rutinitas {title} dihentikan.")
 }
 
 pub fn block_done(title: &str, next: Option<DateTime<Utc>>, now: DateTime<Utc>) -> String {
@@ -148,6 +200,17 @@ pub fn capitalize(text: &str) -> String {
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
     })
+}
+
+fn weekly(weekdays: &[i16]) -> String {
+    if weekdays.len() == 7 {
+        return "setiap hari".to_owned();
+    }
+    let names = weekdays
+        .iter()
+        .map(|weekday| weekday_name(*weekday).to_owned())
+        .collect();
+    format!("setiap {}", join(names))
 }
 
 fn noted(task: &Task, verb: &str, results: &Results, now: DateTime<Utc>) -> String {
@@ -262,6 +325,7 @@ mod tests {
             miss_count: 0,
             completed_at: None,
             scheduled_at: None,
+            routine_id: None,
         }
     }
 

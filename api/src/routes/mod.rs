@@ -5,7 +5,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, Method, header},
     middleware,
-    routing::{get, patch, post},
+    routing::{get, patch, post, put},
 };
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
@@ -15,6 +15,7 @@ mod events;
 mod messages;
 mod plan;
 mod push;
+mod routines;
 mod tasks;
 mod tts;
 mod usage;
@@ -51,6 +52,11 @@ pub fn router(state: AppState) -> Result<Router, ConfigError> {
         .route("/v1/tasks", get(tasks::list))
         .route("/v1/tasks/{id}", patch(tasks::update).delete(tasks::remove))
         .route("/v1/tasks/{id}/schedule", post(plan::arrange))
+        .route("/v1/routines", get(routines::list).post(routines::create))
+        .route(
+            "/v1/routines/{id}",
+            put(routines::update).delete(routines::remove),
+        )
         .route("/v1/today", get(plan::today))
         .route("/v1/schedule", get(plan::schedule))
         .route("/v1/blocks/{id}/{action}", post(plan::act))

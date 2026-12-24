@@ -11,7 +11,7 @@ pub async fn list(
 ) -> sqlx::Result<Vec<Task>> {
     sqlx::query_as(
         "select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                miss_count, completed_at,
+                miss_count, completed_at, routine_id,
                 (select min(b.starts_at) from schedule_blocks b
                  where b.task_id = tasks.id and b.status in ('planned', 'in_progress'))
                     as scheduled_at
@@ -29,7 +29,7 @@ pub async fn list(
 pub async fn find(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> sqlx::Result<Option<Task>> {
     sqlx::query_as(
         "select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                miss_count, completed_at
+                miss_count, completed_at, routine_id
          from tasks where id = $1 and user_id = $2",
     )
     .bind(id)
@@ -45,7 +45,7 @@ pub async fn insert(conn: &mut PgConnection, owner: Uuid, task: &NewTask) -> sql
                  coalesce($6, (select default_duration from settings where user_id = $1), 60),
                  coalesce($7, 2::smallint), clock_timestamp())
          returning id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                   miss_count, completed_at",
+                   miss_count, completed_at, routine_id",
     )
     .bind(owner)
     .bind(task.parent_id)
@@ -78,7 +78,7 @@ pub async fn patch(
             end
          where id = $1 and user_id = $2
          returning id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                   miss_count, completed_at",
+                   miss_count, completed_at, routine_id",
     )
     .bind(id)
     .bind(owner)

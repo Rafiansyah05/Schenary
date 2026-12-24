@@ -56,7 +56,7 @@ pub async fn add(
     db::tasks::insert(conn, owner, &task).await.unwrap()
 }
 
-async fn say(conn: &mut PgConnection, owner: Uuid, reply: &str, now: DateTime<Utc>) -> Answer {
+pub async fn say(conn: &mut PgConnection, owner: Uuid, reply: &str, now: DateTime<Utc>) -> Answer {
     let (_, ai) = FakeAi::start(&[reply]).await;
     handle(conn, &ai, owner, "kalimat bebas", MsgMode::Text, now)
         .await

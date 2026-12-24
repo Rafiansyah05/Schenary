@@ -46,7 +46,7 @@ pub async fn load(
                 where user_id = $1) b) as busy,
             (select coalesce(json_agg(t), '[]'::json) from (
                 select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                       miss_count, completed_at
+                       miss_count, completed_at, routine_id
                 from tasks where user_id = $1 and status = 'active'
                 order by created_at) t) as tasks,
             (select coalesce(json_agg(k), '[]'::json) from (

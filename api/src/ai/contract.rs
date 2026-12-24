@@ -1,11 +1,14 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::domain::model::{
-    MsgMode, NewTask, Task, TaskPatch, TaskStatus, valid_duration, valid_priority, valid_title,
+use crate::domain::{
+    model::{
+        MsgMode, NewTask, Task, TaskPatch, TaskStatus, valid_duration, valid_priority, valid_title,
+    },
+    routine::{DEFAULT_MINUTES, DEFAULT_PRIORITY, Routine, RoutineInput, RoutinePatch},
 };
 
 const MAX_ITEMS: usize = 20;
@@ -24,6 +27,8 @@ pub enum ContractError {
     Priority,
     #[error("nomor tugas tidak dikenal")]
     UnknownTask,
+    #[error("rutinitas tidak sah")]
+    Routine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,9 +54,30 @@ pub struct Item {
     pub fixed_start: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutineAction {
+    New,
+    Update,
+    Stop,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoutineItem {
+    pub action: RoutineAction,
+    pub routine_id: Option<usize>,
+    pub title: Option<String>,
+    pub weekdays: Option<Vec<i16>>,
+    pub start_time: Option<NaiveTime>,
+    pub duration_min: Option<i32>,
+    pub priority: Option<i16>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Reading {
     pub items: Vec<Item>,
+    #[serde(default)]
+    pub routines: Vec<RoutineItem>,
     pub question: Option<String>,
     pub reply_mode: Option<MsgMode>,
 }
@@ -63,10 +89,16 @@ pub enum Change {
     Duplicate(Uuid),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum RoutineChange {
+    Save(Option<Uuid>, RoutineInput),
+    Stop(Uuid),
+}
+
 pub fn parse(content: &str) -> Result<Reading, ContractError> {
     let mut reading: Reading =
         serde_json::from_str(content.trim()).map_err(|_| ContractError::Malformed)?;
-    if reading.items.len() > MAX_ITEMS {
+    if reading.items.len() + reading.routines.len() > MAX_ITEMS {
         return Err(ContractError::TooMany);
     }
     reading.question = reading
@@ -84,13 +116,19 @@ pub fn changes(reading: &Reading, tasks: &[Task]) -> Result<Vec<Change>, Contrac
         .collect()
 }
 
+pub fn routine_changes(
+    reading: &Reading,
+    routines: &[Routine],
+) -> Result<Vec<RoutineChange>, ContractError> {
+    reading
+        .routines
+        .iter()
+        .map(|item| routine_change(item, routines))
+        .collect()
+}
+
 pub fn draft(reading: &Reading, tasks: &[Task]) -> Vec<Value> {
-    let title_of = |number: Option<usize>| {
-        number
-            .and_then(|number| number.checked_sub(1))
-            .and_then(|index| tasks.get(index))
-            .map(|task| task.title.as_str())
-    };
+    let title_of = |number| pick(number, tasks).map(|task| task.title.as_str());
     reading
         .items
         .iter()
@@ -167,10 +205,48 @@ fn change(item: &Item, tasks: &[Task]) -> Result<Change, ContractError> {
     })
 }
 
+fn routine_change(
+    item: &RoutineItem,
+    routines: &[Routine],
+) -> Result<RoutineChange, ContractError> {
+    let title = item.title.clone().filter(|title| !title.trim().is_empty());
+    let known = || pick(item.routine_id, routines).ok_or(ContractError::UnknownTask);
+    let (id, input) = match item.action {
+        RoutineAction::Stop => return Ok(RoutineChange::Stop(known()?.id)),
+        RoutineAction::New => (
+            None,
+            RoutineInput {
+                title: title.ok_or(ContractError::Title)?,
+                weekdays: item.weekdays.clone().ok_or(ContractError::Routine)?,
+                start_time: item.start_time.ok_or(ContractError::Routine)?,
+                duration_min: item.duration_min.unwrap_or(DEFAULT_MINUTES),
+                priority: item.priority.unwrap_or(DEFAULT_PRIORITY),
+            },
+        ),
+        RoutineAction::Update => {
+            let routine = known()?;
+            let patch = RoutinePatch {
+                title,
+                weekdays: item.weekdays.clone(),
+                start_time: item.start_time,
+                duration_min: item.duration_min,
+                priority: item.priority,
+            };
+            (Some(routine.id), patch.onto(routine))
+        }
+    };
+    input
+        .checked()
+        .map(|input| RoutineChange::Save(id, input))
+        .map_err(|_| ContractError::Routine)
+}
+
+fn pick<T>(number: Option<usize>, list: &[T]) -> Option<&T> {
+    list.get(number?.checked_sub(1)?)
+}
+
 fn resolve(number: Option<usize>, tasks: &[Task]) -> Result<Uuid, ContractError> {
-    number
-        .and_then(|number| number.checked_sub(1))
-        .and_then(|index| tasks.get(index))
+    pick(number, tasks)
         .map(|task| task.id)
         .ok_or(ContractError::UnknownTask)
 }
@@ -192,6 +268,7 @@ mod tests {
             miss_count: 0,
             completed_at: None,
             scheduled_at: None,
+            routine_id: None,
         }
     }
 
@@ -246,6 +323,46 @@ mod tests {
         assert_eq!(patch.due_at, None);
         assert_eq!(patch.title, None);
         assert_eq!(patch.duration_min, Some(90));
+    }
+
+    fn habit(item: &str) -> Result<Vec<RoutineChange>, ContractError> {
+        let reading = parse(&format!(r#"{{"items":[],"routines":[{item}]}}"#))?;
+        let known = Routine {
+            id: Uuid::from_u128(7),
+            title: "Olahraga".to_owned(),
+            weekdays: vec![1, 3],
+            start_time: "06:00".parse().unwrap(),
+            duration_min: 30,
+            priority: 2,
+        };
+        routine_changes(&reading, &[known])
+    }
+
+    #[test]
+    fn rutinitas_diubah_tanpa_menghilangkan_yang_tidak_disebut() {
+        let result = habit(r#"{"action":"update","routine_id":1,"start_time":"07:00"}"#).unwrap();
+        let [RoutineChange::Save(Some(id), input)] = result.as_slice() else {
+            panic!("harus mengubah rutinitas");
+        };
+        assert_eq!(*id, Uuid::from_u128(7));
+        assert_eq!(input.weekdays, [1, 3]);
+        assert_eq!(input.duration_min, 30);
+        assert_eq!(input.start_time, "07:00".parse().unwrap());
+    }
+
+    #[test]
+    fn rutinitas_tanpa_jam_atau_hari_ditolak() {
+        for item in [
+            r#"{"action":"new","title":"A","weekdays":[1]}"#,
+            r#"{"action":"new","title":"A","start_time":"06:00"}"#,
+            r#"{"action":"new","title":"A","weekdays":[9],"start_time":"06:00"}"#,
+        ] {
+            assert_eq!(habit(item), Err(ContractError::Routine));
+        }
+        assert_eq!(
+            habit(r#"{"action":"stop","routine_id":2}"#),
+            Err(ContractError::UnknownTask)
+        );
     }
 
     #[test]

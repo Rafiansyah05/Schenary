@@ -82,6 +82,7 @@ pub struct Job {
     pub title: String,
     pub due_at: Option<DateTime<Utc>>,
     pub fixed_start: Option<DateTime<Utc>>,
+    pub not_before: Option<DateTime<Utc>>,
     pub minutes: i64,
     pub priority: i16,
 }
@@ -202,7 +203,7 @@ impl Board {
 
     fn flexible(&self, job: &Job, ignore_limit: bool) -> Result<Vec<Span>, Problem> {
         let due_at = job.due_at.filter(|due| *due > self.now);
-        let from = round_up(self.now);
+        let from = round_up(job.not_before.map_or(self.now, |start| start.max(self.now)));
         self.whole(
             job.minutes,
             from,
@@ -441,6 +442,7 @@ mod tests {
             title: "Tugas".to_owned(),
             due_at: None,
             fixed_start: None,
+            not_before: None,
             minutes,
             priority: 2,
         }

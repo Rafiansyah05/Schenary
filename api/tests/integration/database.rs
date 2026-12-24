@@ -24,6 +24,7 @@ pub async fn begin() -> (Transaction<'static, Postgres>, Uuid) {
         .unwrap();
     for query in [
         "delete from tasks where user_id = $1",
+        "delete from routines where user_id = $1",
         "delete from messages where user_id = $1",
         "delete from clarifications where user_id = $1",
         "delete from settings where user_id = $1",

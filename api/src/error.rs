@@ -14,6 +14,8 @@ pub enum AppError {
     Unauthorized,
     #[error("Tugas tidak ditemukan.")]
     NotFound,
+    #[error("Rutinitas tidak ditemukan.")]
+    RoutineNotFound,
     #[error("Jadwal ini sudah berubah. Muat ulang.")]
     Stale,
     #[error("{0}")]
@@ -34,7 +36,7 @@ impl AppError {
     fn status(&self) -> StatusCode {
         match self {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::NotFound | Self::RoutineNotFound => StatusCode::NOT_FOUND,
             Self::Stale => StatusCode::CONFLICT,
             Self::Invalid(_) | Self::Audio(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Ai(_) | Self::Speech(_) => StatusCode::BAD_GATEWAY,

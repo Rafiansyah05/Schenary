@@ -15,6 +15,7 @@ pub struct Answer {
     pub asking: bool,
     pub tasks: Vec<Task>,
     pub created: Vec<Uuid>,
+    pub created_routines: Vec<Uuid>,
     pub stuck: Vec<Stuck>,
 }
 
@@ -34,6 +35,7 @@ impl Answer {
             asking: false,
             tasks: Vec::new(),
             created: Vec::new(),
+            created_routines: Vec::new(),
             stuck: Vec::new(),
         }
     }

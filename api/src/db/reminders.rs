@@ -32,7 +32,8 @@ pub async fn upcoming(
     now: DateTime<Utc>,
 ) -> sqlx::Result<Vec<Upcoming>> {
     sqlx::query_as(
-        "select b.id as block_id, b.starts_at, b.ends_at, t.miss_count, t.due_at,
+        "select b.id as block_id, b.starts_at, b.ends_at, t.miss_count,
+                case when t.routine_id is null then t.due_at end as due_at,
                 exists (select 1 from notifications n
                         where n.user_id = $1 and n.block_id = b.id
                           and n.sent_at is not null) as reminded

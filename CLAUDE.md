@@ -55,4 +55,5 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Tanpa Docker untuk pengembangan lokal.
 - Pulau lebih besar dari Design.md bagian 10 dan punya bentuk terlipat. Ukurannya ada di `Shape::size` di `desktop/src/main.rs`.
 - Pulau punya daftar jadwal hari ini dan besok (`web/components/agenda.tsx`), tidak ada di PRD.
+- Rutinitas (`routines`) membuat tugas biasa untuk 7 hari dengan `routine_id`. Hari baru diisi `services::routines::extend`, dipanggil `plan::keep_up` dari worker. Menghapus satu hari berarti membatalkannya, supaya tidak dibuat ulang.
 - Web Push ditulis sendiri di `api/src/push.rs`, bukan crate `web-push`.

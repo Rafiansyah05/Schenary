@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::{
     answer::{Answer, Stuck, stuck},
-    reminders,
+    reminders, routines,
 };
 use crate::{
     db,
@@ -12,6 +12,7 @@ use crate::{
         model::{Block, BlockStatus, MsgMode, Task, TaskPatch, TaskStatus},
         planner::{Choice, GRACE_MINUTES, Planner, Results, is_open},
         reply::{self, Outcome},
+        routine,
     },
     error::AppError,
 };
@@ -98,7 +99,8 @@ pub async fn change(
     patch: &TaskPatch,
     now: DateTime<Utc>,
 ) -> Result<Task, AppError> {
-    let after = db::tasks::patch(conn, owner, before.id, patch)
+    let patch = within_day(before, patch);
+    let after = db::tasks::patch(conn, owner, before.id, &patch)
         .await?
         .ok_or(AppError::NotFound)?;
     match after.status {
@@ -107,6 +109,20 @@ pub async fn change(
         TaskStatus::Active => {}
     }
     Ok(after)
+}
+
+fn within_day(before: &Task, patch: &TaskPatch) -> TaskPatch {
+    let starts_at = patch.fixed_start.unwrap_or(before.fixed_start);
+    let minutes = patch.duration_min.unwrap_or(before.duration_min);
+    let due_at = match (before.routine_id, starts_at) {
+        (None, _) => patch.due_at,
+        (Some(_), None) => None,
+        (Some(_), Some(starts_at)) => Some(Some(routine::due_at(starts_at, minutes))),
+    };
+    TaskPatch {
+        due_at,
+        ..patch.clone()
+    }
 }
 
 pub fn release_changed(planner: &mut Planner, before: &Task, after: &Task) {
@@ -150,8 +166,14 @@ pub async fn remove(
     now: DateTime<Utc>,
 ) -> Result<(), AppError> {
     let mut tx = begin(conn, owner).await?;
-    if !db::tasks::delete(&mut tx, owner, id).await? {
-        return Err(AppError::NotFound);
+    let task = db::tasks::find(&mut tx, owner, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if task.routine_id.is_some() {
+        let skipped = TaskPatch::status(TaskStatus::Cancelled);
+        change(&mut tx, owner, &task, &skipped, now).await?;
+    } else {
+        db::tasks::delete(&mut tx, owner, id).await?;
     }
     replan(&mut tx, owner, now, |_| {}).await?;
     commit(tx, owner, now).await?;
@@ -215,21 +237,23 @@ pub async fn act(
     Ok(Answer::text(text, MsgMode::Text))
 }
 
-pub async fn reschedule_missed(
+pub async fn keep_up(
     conn: &mut PgConnection,
     owner: Uuid,
     now: DateTime<Utc>,
 ) -> sqlx::Result<Option<Vec<Task>>> {
     let ended_by = now - Duration::minutes(GRACE_MINUTES);
-    if !db::plan::has_missed(conn, owner, ended_by).await? {
+    let behind = db::routines::is_behind(conn, owner, now).await?;
+    if !behind && !db::plan::has_missed(conn, owner, ended_by).await? {
         return Ok(None);
     }
     let mut tx = begin(conn, owner).await?;
     let missed = db::plan::mark_missed(&mut tx, owner, ended_by).await?;
-    if missed.is_empty() {
+    if missed.is_empty() && !behind {
         return Ok(None);
     }
     db::tasks::count_miss(&mut tx, owner, &missed, now).await?;
+    routines::extend(&mut tx, owner, now).await?;
     let plan = replan(&mut tx, owner, now, |_| {}).await?;
     commit(tx, owner, now).await?;
     Ok(Some(
