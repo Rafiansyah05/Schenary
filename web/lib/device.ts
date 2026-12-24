@@ -41,6 +41,10 @@ export async function install() {
   setInstallPrompt(null);
 }
 
+export function onWindows() {
+  return navigator.userAgent.includes("Windows");
+}
+
 function needsHomeScreen() {
   const apple =
     /iPhone|iPad/.test(navigator.userAgent) ||

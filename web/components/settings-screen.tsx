@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { signOut } from "@/lib/auth";
-import { disablePush } from "@/lib/device";
+import { disablePush, onWindows } from "@/lib/device";
 import { saveSettings, settingsData, usageData } from "@/lib/data";
 import { type BusyGroup, fromBusyGroups, showDays, showRange, summarize, toBusyGroups, toRange } from "@/lib/hours";
 import { useResource } from "@/lib/resource";
@@ -121,6 +121,13 @@ export function SettingsScreen() {
           </p>
         )}
       </Section>
+      {onWindows() && (
+        <Section title="Pulau di laptop">
+          <a href="/unduh/Schenary.exe" download className="secondary px-6">
+            Unduh untuk Windows
+          </a>
+        </Section>
+      )}
       <InstallButton />
       <button type="button" className="quiet mt-4 -ml-3 block" onClick={() => void leave()}>
         Keluar

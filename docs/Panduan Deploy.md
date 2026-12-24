@@ -87,9 +87,12 @@ Setelah web punya alamat Vercel, buat installer dari folder `desktop` di PowerSh
 ```powershell
 $env:SCHENARY_WEB_URL = "https://schenary.vercel.app"
 npx @tauri-apps/cli@2 build
+Copy-Item target/release/bundle/nsis/*-setup.exe ../web/public/unduh/Schenary.exe
 ```
 
-Installer ada di `desktop/target/release/bundle/nsis`. Windows bisa menampilkan peringatan SmartScreen karena installer ini tidak ditandatangani.
+Push berkas itu, lalu unduh dari web: **Atur**, **Unduh untuk Windows**. Tombolnya hanya tampil di Windows. Untuk memperbarui, naikkan `version` di `desktop/tauri.conf.json` dan ulangi langkah di atas. Simpan hanya satu installer di folder `nsis` sebelum menyalin. Windows bisa menampilkan peringatan SmartScreen karena installer ini tidak ditandatangani.
+
+Installer juga mendaftarkan pulau supaya menyala bersama Windows. Untuk mematikannya, buka **Task Manager**, tab **Startup apps**, lalu nonaktifkan **Schenary**.
 
 Pulau mengirim notifikasinya sendiri. Kalau **Aktif di perangkat ini** juga dicentang di browser laptop yang sama, pengingat muncul dua kali, jadi pilih salah satu.
 

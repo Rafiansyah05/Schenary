@@ -55,6 +55,8 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 - Perombakan 23 Desember 2026: input teks dan VN, tombol ikon, bisa dilipat ke tepi atas. Halamannya lolos 15 langkah di browser, tetapi aplikasi Windows dengan ukuran dan izin mikrofon baru belum dibangun dan belum diuji.
 - Pulau berwarna kuning selama 15 menit setelah jadwal berakhir tanpa ditanggapi. Setelah itu jadwalnya dipindah otomatis.
 - Alamat web ditanam saat build lewat `SCHENARY_WEB_URL`, jadi installer dibuat ulang setelah web punya alamat tetap.
+- Pulau menyala bersama Windows. Pendaftarannya ditulis installer lewat `desktop/installer.nsh`, dan dihapus oleh uninstaller bawaan Tauri.
+- Installer disajikan web dari `web/public/unduh/Schenary.exe`, dengan tombol unduh di **Atur** yang hanya tampil di Windows.
 
 ## Perlu diperhatikan
 
