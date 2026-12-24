@@ -163,6 +163,36 @@ async fn bertanya_paling_banyak_dua_putaran() {
 
 #[tokio::test]
 #[ignore = "butuh DATABASE_URL"]
+async fn pertanyaan_yang_macet_dibuang_dan_pesan_tetap_terbaca() {
+    let (mut tx, owner) = begin().await;
+    let ask = r#"{"items":[],"routines":[{"action":"new","title":"Jatuh tempo","weekdays":[25]}],"question":"Jam berapa?"}"#;
+    let stuck = r#"{"items":[],"routines":[{"action":"new","title":"Jatuh tempo","weekdays":[25],"start_time":"09:00"}]}"#;
+    let fresh = r#"{"items":[{"action":"new","title":"Baca"}]}"#;
+    let (fake, ai) = FakeAi::start(&[ask, ask, stuck, stuck, fresh, fresh]).await;
+    for text in ["jatuh tempo tiap tanggal 25", "halo"] {
+        let answer = handle(&mut tx, &ai, owner, text, MsgMode::Text, now())
+            .await
+            .unwrap();
+        assert!(answer.asking);
+    }
+    for calls in [5, 6] {
+        let answer = handle(&mut tx, &ai, owner, "baca buku", MsgMode::Text, now())
+            .await
+            .unwrap();
+        assert_eq!(answer.reply, "Baca dicatat.");
+        assert_eq!(fake.calls(), calls);
+    }
+    let prompt = fake.requests.lock().unwrap()[4]["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(prompt.contains(r#""pertanyaan_tertunda":null"#));
+    assert!(prompt.contains(r#""boleh_bertanya":true"#));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
 async fn jawaban_ai_rusak_diulang_sekali_dan_tetap_dicatat() {
     let (mut tx, owner) = begin().await;
     let before = count(&mut tx, owner).await;
@@ -177,7 +207,7 @@ async fn jawaban_ai_rusak_diulang_sekali_dan_tetap_dicatat() {
     let error = handle(&mut tx, &broken, owner, "tulis esai", MsgMode::Text, now())
         .await
         .unwrap_err();
-    assert!(matches!(error, AppError::Ai(_)));
+    assert!(matches!(error, AppError::Unread(_)));
     assert_eq!(fake.calls(), 2);
     let active = db::tasks::list(&mut tx, owner, TaskStatus::Active)
         .await

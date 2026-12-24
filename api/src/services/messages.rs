@@ -79,7 +79,13 @@ pub async fn handle(
         };
         Ok((reading, changes))
     };
-    let (reading, changes) = read(conn, ai, owner, &messages, resolve, now).await?;
+    let (reading, changes) = match read(conn, ai, owner, &messages, resolve, now).await {
+        Err(AppError::Unread(_)) if pending.is_some() => {
+            db::messages::resolve_pending(conn, owner).await?;
+            return Box::pin(handle(conn, ai, owner, text, source, now)).await;
+        }
+        result => result?,
+    };
     let mode = reading.reply_mode.unwrap_or(default_mode);
 
     let mut tx = plan::begin(conn, owner).await?;
@@ -187,7 +193,7 @@ async fn read(
     resolve: impl Fn(Reading) -> Result<(Reading, Changes), ContractError>,
     now: DateTime<Utc>,
 ) -> Result<(Reading, Changes), AppError> {
-    let mut cause = String::new();
+    let mut cause = ContractError::Malformed;
     for _ in 0..MAX_ATTEMPTS {
         let completion = ai
             .complete(messages)
@@ -198,10 +204,10 @@ async fn read(
         let parsed = contract::parse(&completion.content).and_then(&resolve);
         match parsed {
             Ok(result) => return Ok(result),
-            Err(error) => cause = error.to_string(),
+            Err(error) => cause = error,
         }
     }
-    Err(AppError::Ai(cause))
+    Err(AppError::Unread(cause))
 }
 
 async fn apply_routines(

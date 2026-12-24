@@ -81,3 +81,9 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 ## Perlu diperhatikan
 
 - Satu perjalanan bolak-balik ke database dari Indonesia sekitar 40 ms.
+
+## Perbaikan pesan yang selalu gagal (25 Desember 2026)
+
+- Permintaan rutinitas bulanan membuat pertanyaan tertunda yang tidak sah, lalu semua pesan sesudahnya ikut ditolak. Sekarang pertanyaan seperti itu ditutup dan pesannya dibaca ulang.
+- Kegagalan AI dan suara memakai kode 503, supaya pesan aslinya tidak diganti Cloudflare.
+- Rutinitas bulanan belum ada. AI diminta memberi tahu dan menawarkan mencatat sekali saja. Aturan ini belum diuji dengan DeepSeek asli.

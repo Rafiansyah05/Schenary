@@ -26,6 +26,8 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Semua route di `routes::router` melewati `require_owner`.
 - AI hanya membaca teks menjadi JSON (`api/src/ai/contract.rs`). Nomor tugas di prompt adalah urutan daftar, dipetakan ke UUID oleh backend.
 - Kalimat jawaban disusun di `api/src/domain/reply.rs`, bukan oleh AI.
+- Jangan membalas dengan kode 502 atau 504, karena Cloudflare menggantinya dengan halamannya sendiri. Pakai 503.
+- Kalau jawaban AI ditolak saat ada pertanyaan tertunda, `services::messages::handle` menutup pertanyaan itu lalu membaca ulang pesannya.
 - `domain/` tidak menyentuh database atau jaringan. Waktu sekarang selalu dikirim sebagai parameter.
 - Simpan UTC, tampilkan WIB.
 - Setiap perubahan tugas, jadwal, atau pengaturan dimulai dengan `services::plan::begin`, yang mengambil kunci antrean per pemilik.
