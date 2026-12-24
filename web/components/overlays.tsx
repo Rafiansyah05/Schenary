@@ -30,8 +30,8 @@ export function useOverlays() {
 
 async function findBlock(id: string) {
   try {
-    const { current, late, next } = await api.today();
-    const found = [current, ...late, ...next].find((block) => block?.id === id);
+    const { current, next } = await api.today();
+    const found = [current, ...next].find((block) => block?.id === id);
     if (!found) notify("Jadwal ini sudah berubah.");
     return found;
   } catch (error) {

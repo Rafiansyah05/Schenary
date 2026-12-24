@@ -60,7 +60,7 @@ export type Block = {
   title: string;
   starts_at: string;
   ends_at: string;
-  status: "planned" | "in_progress" | "done" | "missed";
+  status: "planned" | "in_progress" | "done";
   snooze_count: number;
   late: boolean;
 };
@@ -71,7 +71,6 @@ export type BlockAction = "start" | "done" | "snooze";
 
 export type Today = {
   current: Block | null;
-  late: Block[];
   next: Block[];
   stuck: Stuck[];
 };

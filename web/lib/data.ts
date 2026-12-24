@@ -53,9 +53,8 @@ function hide(id: string) {
 }
 
 export async function findTask(id: string): Promise<Task | undefined> {
-  const find = () => lists.active.get().data?.find((task) => task.id === id);
-  if (!find()) await lists.active.refresh();
-  return find();
+  await lists.active.refresh();
+  return lists.active.get().data?.find((task) => task.id === id);
 }
 
 export function setTaskStatus(id: string, status: TaskStatus) {

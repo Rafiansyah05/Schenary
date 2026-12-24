@@ -1,16 +1,12 @@
 import type { Block } from "@/lib/types";
 import { DoneIcon, LateIcon } from "./icons";
 
-export function isMissed(block: Block) {
-  return block.late || block.status === "missed";
-}
-
 export function BlockState({ block }: { block: Block }) {
-  if (isMissed(block)) {
+  if (block.late) {
     return (
       <span className="flex items-center gap-1 text-warning">
         <LateIcon />
-        Terlewat
+        Terlewat, hari terakhir
       </span>
     );
   }

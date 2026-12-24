@@ -50,9 +50,10 @@ type Props = {
   onArrange: (choice: Choice) => Promise<void>;
   onEdit: (task: Task) => void;
   onLeave?: () => void;
+  offersHours?: boolean;
 };
 
-export function StuckCard({ stuck, onArrange, onEdit, onLeave }: Props) {
+export function StuckCard({ stuck, onArrange, onEdit, onLeave, offersHours = true }: Props) {
   const router = useRouter();
 
   function addHours() {
@@ -72,7 +73,7 @@ export function StuckCard({ stuck, onArrange, onEdit, onLeave }: Props) {
       <StuckChoices stuck={stuck} onArrange={onArrange}>
         {(busy) => (
           <>
-            {stuck.needs_hours && (
+            {offersHours && stuck.needs_hours && (
               <button type="button" className="secondary px-4" disabled={busy} onClick={addHours}>
                 Tambah jam
               </button>

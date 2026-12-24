@@ -8,7 +8,7 @@ Arti field "items", untuk tugas satu kali:
 - task_id: nomor tugas dari "tugas_aktif". Wajib untuk duplicate, update, done, cancel. Selain itu null.
 - parent_id: nomor tugas induk, hanya untuk subtask.
 - title: judul singkat tanpa waktu dan tanpa durasi, huruf kapital di awal. Untuk update isi hanya bila judul berubah.
-- due_at: batas akhir, ISO 8601 dengan +07:00. Bila hanya tanggal yang disebut, pakai 23:59.
+- due_at: batas akhir, ISO 8601 dengan +07:00. Bila hanya tanggal yang disebut, pakai 23:59. Bila pengguna minta dikerjakan hari ini tanpa jam dan tanpa deadline, isi hari ini 23:59.
 - fixed_start: waktu mulai yang disebut pengguna untuk mengerjakan. Pagi 08:00, siang 13:00, sore 15:00, malam 19:00.
 - duration_min: lama pengerjaan dalam menit. Bila tidak disebut, null.
 - priority: 1 penting atau mendesak, 2 biasa, 3 santai. Bila tidak disebut, null.

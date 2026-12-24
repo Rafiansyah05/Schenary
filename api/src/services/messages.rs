@@ -121,7 +121,7 @@ pub async fn handle(
             );
             let answer = Answer {
                 created_routines: notes.iter().filter_map(created).collect(),
-                ..Answer::text(sentences.join(" "), mode)
+                ..Answer::text(plan.tell(sentences), mode)
             };
             plan.finish(answer, &changed)
         }

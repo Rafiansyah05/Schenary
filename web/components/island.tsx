@@ -2,15 +2,15 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAccess } from "@/lib/access";
-import { todayData } from "@/lib/data";
+import { findTask, todayData } from "@/lib/data";
 import { type Shape, setShape, showReminder } from "@/lib/desktop";
 import { listenForChanges } from "@/lib/events";
-import { useNotice } from "@/lib/notice";
+import { notify, useNotice } from "@/lib/notice";
 import { isRecording } from "@/lib/recorder";
 import { refreshVisible, useResource } from "@/lib/resource";
-import { addDays, dayOf, isPast, moment, timeOf, timeRange, today } from "@/lib/time";
+import { addDays, dayOf, moment, timeOf, timeRange, today } from "@/lib/time";
 import { type Turn, isWaiting, useTurns } from "@/lib/turns";
-import type { Block } from "@/lib/types";
+import type { Block, Task } from "@/lib/types";
 import { stopSpeaking, unlockVoice } from "@/lib/voice";
 import { Agenda } from "./agenda";
 import { BlockActions } from "./block-actions";
@@ -18,6 +18,7 @@ import { Composer } from "./composer";
 import { ChevronIcon, CloseIcon, LateIcon, MicIcon, ScheduleIcon } from "./icons";
 import { Login } from "./login";
 import { StuckChoices } from "./stuck-card";
+import { TaskForm } from "./task-form";
 
 const EVERY_MINUTE = 60_000;
 const READ_FOR_MS = 10_000;
@@ -30,10 +31,6 @@ const DAYS = [
   { label: "Hari ini", ahead: 0 },
   { label: "Besok", ahead: 1 },
 ];
-
-function isLate(block: Block | null | undefined) {
-  return block?.status === "planned" && isPast(block.ends_at);
-}
 
 type Tuck = { tucked: boolean; onTuck: (tucked: boolean) => void };
 
@@ -145,11 +142,12 @@ function Schedule({ tucked, onTuck }: Tuck) {
   const [open, setOpen] = useState<"text" | "voice" | null>(null);
   const [ahead, setAhead] = useState<number | null>(null);
   const [picked, setPicked] = useState<Block | null>(null);
+  const [editing, setEditing] = useState<Task | null>(null);
   const notice = useNotice();
   const { tall, measure } = useTall();
   const panel = useRef<HTMLElement>(null);
-  const block = data && (data.current ?? data.late[0] ?? data.next[0]);
-  const late = isLate(block);
+  const block = data && (data.current ?? data.next[0]);
+  const late = block?.late ?? false;
   const chosen = picked ?? block;
   const turn = turns.at(-1);
   const waiting = isWaiting(turn);
@@ -159,6 +157,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
     setOpen(null);
     setAhead(null);
     setPicked(null);
+    setEditing(null);
     clear();
   }, [clear]);
   useEscape(close);
@@ -166,6 +165,17 @@ function Schedule({ tucked, onTuck }: Tuck) {
   function showDay(next: number | null) {
     setPicked(null);
     setAhead(next);
+  }
+
+  async function edit(block: Block) {
+    const task = await findTask(block.task_id);
+    if (task) setEditing(task);
+    else notify("Tugas ini tidak ditemukan.", true);
+  }
+
+  function finishEditing() {
+    setEditing(null);
+    setPicked(null);
   }
 
   useEffect(() => {
@@ -179,7 +189,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
   useEffect(() => {
     const leave = () => {
       const draft = panel.current?.querySelector("textarea")?.value;
-      if (!unfinished && !draft && !isRecording()) close();
+      if (!unfinished && !editing && !draft && !isRecording()) close();
     };
     const away = turn?.answer && !turn.answer.asking && !document.hasFocus();
     const timer = away ? setTimeout(leave, READ_FOR_MS) : undefined;
@@ -188,13 +198,28 @@ function Schedule({ tucked, onTuck }: Tuck) {
       clearTimeout(timer);
       window.removeEventListener("blur", leave);
     };
-  }, [close, turn, unfinished]);
+  }, [close, editing, turn, unfinished]);
 
   if (tucked) return <Handle late={late} onOpen={() => onTuck(false)} />;
+  if (editing) {
+    return (
+      <Frame shape="login">
+        <section aria-label="Ubah tugas" className="flex h-full flex-col">
+          <header className="flex shrink-0 items-center justify-between pt-3 pr-3 pl-5">
+            <h1 className="text-base font-medium">Ubah tugas</h1>
+            <button type="button" className="quiet" aria-label="Tutup" onClick={() => setEditing(null)}>
+              <CloseIcon />
+            </button>
+          </header>
+          <TaskForm task={editing} onClose={finishEditing} />
+        </section>
+      </Frame>
+    );
+  }
   if (open) {
     const answered = turn && !waiting;
     const reply = turn?.answer?.stuck.length ? "choices" : "answer";
-    const resting = ahead !== null ? "agenda" : block ? "open" : "compose";
+    const resting = ahead !== null ? "agenda" : block || notice ? "open" : "compose";
     const shape = answered ? reply : resting;
     return (
       <Frame shape={(tall && TALLER[shape]) || shape} late={late}>
@@ -203,7 +228,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
             <Reply turn={turn} onRetry={retry} onArrange={arrange} onClose={close} />
           ) : (
             <>
-              {notice && ahead !== null && !picked ? (
+              {notice && !picked ? (
                 <div className="flex min-h-11 items-center pl-1.5">
                   <Notice text={notice.text} failed={notice.failed} />
                 </div>
@@ -211,14 +236,20 @@ function Schedule({ tucked, onTuck }: Tuck) {
                 chosen && (
                   <Current
                     block={chosen}
-                    late={isLate(chosen)}
+                    onEdit={() => void edit(chosen)}
                     onFinish={ahead === null ? close : () => setPicked(null)}
                   />
                 )
               )}
               <DayPicker ahead={ahead} onPick={showDay} />
               {ahead !== null && (
-                <Agenda day={addDays(today(), ahead)} selected={chosen?.id} onSelect={setPicked} />
+                <Agenda
+                  day={addDays(today(), ahead)}
+                  stuck={ahead === 0 && data ? data.stuck : []}
+                  selected={chosen?.id}
+                  onSelect={setPicked}
+                  onEdit={setEditing}
+                />
               )}
             </>
           )}
@@ -261,18 +292,30 @@ function Schedule({ tucked, onTuck }: Tuck) {
   );
 }
 
-function Current({ block, late, onFinish }: { block: Block; late?: boolean; onFinish: () => void }) {
+type CurrentProps = { block: Block; onEdit: () => void; onFinish: () => void };
+
+function Current({ block, onEdit, onFinish }: CurrentProps) {
   return (
-    <div className="flex items-center gap-3 pl-1.5">
-      <div className="min-w-0 grow">
-        <h1 className="truncate text-base leading-snug font-medium" title={block.title}>
-          {block.title}
-        </h1>
-        <p className={`tabular flex items-center gap-1.5 text-[13px] ${late ? "text-warning" : "text-ink-2"}`}>
-          {late && <LateIcon />}
-          {timeRange(block.starts_at, block.ends_at)}
-        </p>
-      </div>
+    <div className="flex items-center gap-2">
+      <h1 className="min-w-0 grow">
+        <button
+          type="button"
+          className="group block min-h-11 w-full rounded-xl px-1.5 text-left -outline-offset-2 hover:bg-surface active:opacity-70"
+          title={block.title}
+          onClick={onEdit}
+        >
+          <span className="block truncate text-base leading-snug font-medium">{block.title}</span>
+          <span
+            className={`tabular flex items-center gap-1.5 text-[13px] ${block.late ? "text-warning" : "text-ink-2"}`}
+          >
+            {block.late && <LateIcon />}
+            {timeRange(block.starts_at, block.ends_at)}
+            <span className="ml-1.5 text-ink underline decoration-field underline-offset-4 group-hover:decoration-current">
+              Ubah
+            </span>
+          </span>
+        </button>
+      </h1>
       <BlockActions key={block.id} block={block} compact onFinish={onFinish} />
     </div>
   );

@@ -83,6 +83,7 @@ pub struct Job {
     pub due_at: Option<DateTime<Utc>>,
     pub fixed_start: Option<DateTime<Utc>>,
     pub not_before: Option<DateTime<Utc>>,
+    pub preferred: Option<Span>,
     pub minutes: i64,
     pub priority: i16,
 }
@@ -204,26 +205,29 @@ impl Board {
     fn flexible(&self, job: &Job, ignore_limit: bool) -> Result<Vec<Span>, Problem> {
         let due_at = job.due_at.filter(|due| *due > self.now);
         let from = round_up(job.not_before.map_or(self.now, |start| start.max(self.now)));
-        self.whole(
-            job.minutes,
-            from,
-            self.limit(due_at, WHOLE_DAYS),
-            ignore_limit,
-        )
-        .map(|span| vec![span])
-        .or_else(|| {
-            self.split(
-                job.minutes,
-                from,
-                self.limit(due_at, HORIZON_DAYS),
-                ignore_limit,
-            )
-        })
-        .ok_or(if due_at.is_some() {
-            Problem::Deadline
-        } else {
-            Problem::NoRoom
-        })
+        job.preferred
+            .and_then(|window| {
+                let from = from.max(window.starts_at);
+                self.search(job.minutes, from, Some(window.ends_at), ignore_limit)
+            })
+            .or_else(|| self.search(job.minutes, from, due_at, ignore_limit))
+            .ok_or(if due_at.is_some() {
+                Problem::Deadline
+            } else {
+                Problem::NoRoom
+            })
+    }
+
+    fn search(
+        &self,
+        minutes: i64,
+        from: DateTime<Utc>,
+        until: Option<DateTime<Utc>>,
+        ignore_limit: bool,
+    ) -> Option<Vec<Span>> {
+        self.whole(minutes, from, self.limit(until, WHOLE_DAYS), ignore_limit)
+            .map(|span| vec![span])
+            .or_else(|| self.split(minutes, from, self.limit(until, HORIZON_DAYS), ignore_limit))
     }
 
     fn limit(&self, due_at: Option<DateTime<Utc>>, days: i64) -> DateTime<Utc> {
@@ -443,6 +447,7 @@ mod tests {
             due_at: None,
             fixed_start: None,
             not_before: None,
+            preferred: None,
             minutes,
             priority: 2,
         }

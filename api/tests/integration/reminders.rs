@@ -4,7 +4,7 @@ use schenary_api::{
     changes::{Change, Changes},
     db,
     domain::{
-        model::{BlockStatus, Task, TaskStatus},
+        model::{Task, TaskStatus},
         settings::Quiet,
     },
     services::{
@@ -54,7 +54,7 @@ async fn pengingat_dikirim_sekali_ke_semua_perangkat() {
             .unwrap();
     }
     add(&mut tx, owner, "Laporan", 60, None).await;
-    settings::save(&mut tx, owner, &hours(300), at("23T08:00"))
+    settings::save(&mut tx, owner, &hours(300), at("22T08:00"))
         .await
         .unwrap();
     assert_eq!(waiting(&mut tx, owner).await, [(at("23T08:50"), 0)]);
@@ -97,16 +97,16 @@ async fn blok_terlewat_pindah_dan_level_naik() {
     let (mut tx, owner) = begin().await;
     let push = push_client();
     let laporan = add(&mut tx, owner, "Laporan", 60, None).await;
-    settings::save(&mut tx, owner, &hours(300), at("23T08:00"))
+    settings::save(&mut tx, owner, &hours(300), at("22T08:00"))
         .await
         .unwrap();
     assert!(
-        !tick(&mut tx, &push, &changes(), owner, at("23T10:14"))
+        !tick(&mut tx, &push, &changes(), owner, at("23T09:59"))
             .await
             .unwrap()
     );
     assert!(
-        tick(&mut tx, &push, &changes(), owner, at("23T10:15"))
+        tick(&mut tx, &push, &changes(), owner, at("23T10:00"))
             .await
             .unwrap()
     );
@@ -115,20 +115,20 @@ async fn blok_terlewat_pindah_dan_level_naik() {
     assert_eq!(after.miss_count, 1);
     let open = blocks(&mut tx, owner).await;
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].starts_at, at("23T10:15"));
+    assert_eq!(open[0].starts_at, at("24T09:00"));
     let history = db::plan::between(&mut tx, owner, at("23T00:00"), at("24T00:00"))
         .await
         .unwrap();
-    assert_eq!(history[0].status, BlockStatus::Missed);
+    assert!(history.is_empty());
 
     assert!(
-        tick(&mut tx, &push, &changes(), owner, at("23T11:30"))
+        tick(&mut tx, &push, &changes(), owner, at("24T10:00"))
             .await
             .unwrap()
     );
     assert_eq!(
         waiting(&mut tx, owner).await[..2],
-        [(at("23T11:45"), 2), (at("23T12:00"), 2)]
+        [(at("25T08:50"), 2), (at("25T09:00"), 2)]
     );
     tx.rollback().await.unwrap();
 }
@@ -209,7 +209,7 @@ async fn kerjakan_selesai_dan_hapus_menghentikan_pengingat() {
 #[ignore = "butuh DATABASE_URL"]
 async fn tunda_dan_jam_tenang_mengubah_waktu_pengingat_saja() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
+    let now = at("22T08:00");
     add(&mut tx, owner, "Laporan", 60, None).await;
     settings::save(&mut tx, owner, &hours(300), now)
         .await

@@ -29,7 +29,10 @@ pub async fn save(
     let note = store(&mut tx, owner, id, input, now).await?;
     let plan = replan(&mut tx, owner, now, |_| {}).await?;
     commit(tx, owner, now).await?;
-    Ok(Answer::text(describe(&note, &plan, now), MsgMode::Text))
+    Ok(Answer::text(
+        plan.tell(vec![describe(&note, &plan, now)]),
+        MsgMode::Text,
+    ))
 }
 
 pub async fn remove(

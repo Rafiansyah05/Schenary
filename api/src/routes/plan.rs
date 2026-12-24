@@ -10,7 +10,7 @@ use crate::{
     db,
     domain::{
         model::Block,
-        planner::{Choice, is_late},
+        planner::{Choice, is_last_chance},
         settings::Settings,
         time::from_wib,
     },
@@ -35,7 +35,6 @@ pub struct BlockView {
 #[derive(Serialize)]
 pub struct Today {
     current: Option<BlockView>,
-    late: Vec<BlockView>,
     next: Vec<BlockView>,
     stuck: Vec<Stuck>,
 }
@@ -78,7 +77,7 @@ impl From<ActionPath> for BlockAction {
 
 fn view(block: Block, now: DateTime<Utc>) -> BlockView {
     BlockView {
-        late: is_late(&block, now),
+        late: is_last_chance(&block, now),
         block,
     }
 }
@@ -96,7 +95,6 @@ pub async fn today(State(state): State<AppState>) -> Result<Json<Today>, AppErro
     };
     Ok(Json(Today {
         current: overview.current.map(|block| view(block.clone(), now)),
-        late: views(overview.late),
         next: views(overview.next),
         stuck: stuck(&planner),
     }))

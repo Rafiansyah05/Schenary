@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Days, Duration, Utc};
 
 use super::{
-    planner::GRACE_MINUTES,
     settings::Quiet,
     time::{from_wib, wib},
 };
@@ -43,11 +42,10 @@ impl Slot {
         if !self.reminded && self.starts_at - Duration::minutes(LEAD_MINUTES) <= now {
             offsets.push(0);
         }
-        let until = self.ends_at + Duration::minutes(GRACE_MINUTES);
         offsets
             .into_iter()
             .map(|minutes| after_quiet(quiet, self.starts_at + Duration::minutes(minutes)))
-            .filter(|at| *at > now && *at < until)
+            .filter(|at| *at > now && *at < self.ends_at)
             .collect()
     }
 }
@@ -125,7 +123,7 @@ mod tests {
     fn berhenti_begitu_jadwal_dianggap_terlewat() {
         assert_eq!(
             times(&slot("23T15:00", 20, 2), "23T09:00"),
-            ["14:50", "15:00", "15:15", "15:30"]
+            ["14:50", "15:00", "15:15"]
         );
     }
 

@@ -6,7 +6,7 @@ import { WEEKDAYS } from "@/lib/hours";
 import { useResource } from "@/lib/resource";
 import { addDays, dayOf, longDay, mondayOf, timeOf, timeRange, today, weekRange } from "@/lib/time";
 import type { Block } from "@/lib/types";
-import { BlockState, isMissed } from "./block-state";
+import { BlockState } from "./block-state";
 import { Failure, Skeleton } from "./feedback";
 import { BackIcon } from "./icons";
 import { useOverlays } from "./overlays";
@@ -95,7 +95,6 @@ function TimelineBlock({ block }: { block: Block }) {
   const { openBlock } = useOverlays();
   const minutes = (Date.parse(block.ends_at) - Date.parse(block.starts_at)) / 60_000;
   const minHeight = Math.min(LONGEST, Math.max(SHORTEST, minutes * PIXELS_PER_MINUTE));
-  const missed = isMissed(block);
   const shape = "min-w-0 flex-1 rounded-card border bg-surface px-4 py-3 text-left";
   const content = (
     <>
@@ -107,14 +106,14 @@ function TimelineBlock({ block }: { block: Block }) {
     </>
   );
 
-  if (block.status === "done" || block.status === "missed") {
+  if (block.status === "done") {
     return (
-      <div className={`${shape} ${missed ? "border-warning" : "border-line text-ink-3"}`} style={{ minHeight }}>
+      <div className={`${shape} border-line text-ink-3`} style={{ minHeight }}>
         {content}
       </div>
     );
   }
-  const edge = missed ? "border-warning" : block.status === "in_progress" ? "border-green" : "border-line";
+  const edge = block.late ? "border-warning" : block.status === "in_progress" ? "border-green" : "border-line";
   return (
     <button
       type="button"

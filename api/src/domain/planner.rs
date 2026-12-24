@@ -11,7 +11,7 @@ use super::{
 };
 
 const SNOOZE_MINUTES: i64 = 30;
-pub const GRACE_MINUTES: i64 = 15;
+const MARGIN_DAYS: i64 = 3;
 
 pub type Results = HashMap<Uuid, Result<Placement, Problem>>;
 
@@ -27,7 +27,7 @@ pub enum Choice {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrangement {
     pub placement: Placement,
-    pub shifted: Vec<(String, Span)>,
+    pub shifted: Vec<(String, DateTime<Utc>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -38,12 +38,12 @@ pub struct Planner {
     blocks: Vec<Block>,
     added: Vec<Uuid>,
     moved: Vec<Uuid>,
+    shifted: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Overview<'a> {
     pub current: Option<&'a Block>,
-    pub late: Vec<&'a Block>,
     pub next: Vec<&'a Block>,
 }
 
@@ -51,8 +51,16 @@ pub fn is_open(status: BlockStatus) -> bool {
     matches!(status, BlockStatus::Planned | BlockStatus::InProgress)
 }
 
-pub fn is_late(block: &Block, now: DateTime<Utc>) -> bool {
-    block.status == BlockStatus::Planned && block.ends_at + Duration::minutes(GRACE_MINUTES) <= now
+pub fn is_last_chance(block: &Block, now: DateTime<Utc>) -> bool {
+    is_open(block.status)
+        && block.miss_count > 0
+        && block
+            .due_at
+            .is_some_and(|due| day_start(due) == day_start(now))
+}
+
+fn is_missed(block: &Block, now: DateTime<Utc>) -> bool {
+    block.status == BlockStatus::Planned && block.ends_at <= now
 }
 
 fn span(block: &Block) -> Span {
@@ -76,6 +84,7 @@ impl Planner {
             blocks,
             added: Vec::new(),
             moved: Vec::new(),
+            shifted: Vec::new(),
         }
     }
 
@@ -85,6 +94,13 @@ impl Planner {
 
     pub fn moved(&self) -> &[Uuid] {
         &self.moved
+    }
+
+    pub fn shifted(&self) -> Vec<(String, DateTime<Utc>)> {
+        self.shifted
+            .iter()
+            .filter_map(|id| Some((self.task(*id)?.title.clone(), self.starts_at(*id)?)))
+            .collect()
     }
 
     pub fn added(&self) -> Vec<&Block> {
@@ -128,18 +144,43 @@ impl Planner {
     pub fn fill(&mut self) -> Results {
         let mut jobs: Vec<Job> = self.waiting().map(|task| self.job(task)).collect();
         sort_jobs(&mut jobs);
-        let Some(mut board) = self.board(&HashSet::new()) else {
-            return Results::new();
-        };
-        jobs.into_iter()
-            .map(|job| {
-                let result = board.place(&job, false);
-                if let Ok(placement) = &result {
+        let mut results = Results::new();
+        for job in jobs {
+            let Some(mut board) = self.board(&HashSet::new()) else {
+                return results;
+            };
+            let result = match board.place(&job, false) {
+                Ok(placement) => {
                     self.add(&job, &placement.spans);
+                    Ok(placement)
                 }
-                (job.task_id, result)
-            })
-            .collect()
+                Err(problem @ (Problem::Deadline | Problem::Conflict { movable: true, .. })) => {
+                    self.shift(&job)
+                        .map(|arrangement| arrangement.placement)
+                        .map_err(|_| problem)
+                }
+                Err(problem) => Err(problem),
+            };
+            results.insert(job.task_id, result);
+        }
+        for (id, result) in &mut results {
+            if let Ok(placement) = result {
+                placement.spans = self.added_spans(*id);
+            }
+        }
+        self.shifted.retain(|id| !results.contains_key(id));
+        results
+    }
+
+    fn added_spans(&self, task_id: Uuid) -> Vec<Span> {
+        let mut spans: Vec<Span> = self
+            .added()
+            .into_iter()
+            .filter(|block| block.task_id == task_id)
+            .map(span)
+            .collect();
+        spans.sort_by_key(|span| span.starts_at);
+        spans
     }
 
     pub fn stuck(&self) -> Vec<(&Task, Option<Problem>)> {
@@ -204,15 +245,13 @@ impl Planner {
     }
 
     pub fn overview(&self) -> Overview<'_> {
-        let current = self.active().filter(|block| !is_late(block, self.now));
-        let mut waiting: Vec<&Block> = self
+        let current = self.active().filter(|block| !is_missed(block, self.now));
+        let mut coming: Vec<&Block> = self
             .open()
             .filter(|block| current.is_none_or(|current| current.id != block.id))
+            .filter(|block| !is_missed(block, self.now))
             .collect();
-        waiting.sort_by_key(|block| block.starts_at);
-        let (late, coming): (Vec<&Block>, Vec<&Block>) = waiting
-            .into_iter()
-            .partition(|block| block.starts_at <= self.now);
+        coming.sort_by_key(|block| block.starts_at);
         let today = Span::new(self.now, 0).day();
         let mut next: Vec<&Block> = coming
             .iter()
@@ -222,11 +261,7 @@ impl Planner {
         if next.is_empty() {
             next.extend(coming.first());
         }
-        Overview {
-            current,
-            late,
-            next,
-        }
+        Overview { current, next }
     }
 
     pub fn on_day(&self, at: DateTime<Utc>) -> Vec<&Block> {
@@ -270,9 +305,18 @@ impl Planner {
             due_at: task.due_at,
             fixed_start: task.fixed_start,
             not_before: task.routine_id.and(task.due_at).map(day_start),
+            preferred: self.preferred(task),
             minutes: self.missing(task),
             priority: task.priority,
         }
+    }
+
+    fn preferred(&self, task: &Task) -> Option<Span> {
+        let starts_at = day_start(self.now) + Duration::days(1);
+        let ends_at = task.due_at.map_or(DateTime::<Utc>::MAX_UTC, |due| {
+            day_start(due) - Duration::days(MARGIN_DAYS - 1)
+        });
+        (task.routine_id.is_none() && starts_at < ends_at).then_some(Span { starts_at, ends_at })
     }
 
     fn movable(&self) -> HashSet<Uuid> {
@@ -360,7 +404,15 @@ impl Planner {
         let mut shifted = Vec::with_capacity(replaced.len());
         for (other, placed) in replaced {
             self.add(&other, &placed.spans);
-            shifted.extend(placed.spans.first().map(|first| (other.title, *first)));
+            if !self.shifted.contains(&other.task_id) {
+                self.shifted.push(other.task_id);
+            }
+            shifted.extend(
+                placed
+                    .spans
+                    .first()
+                    .map(|first| (other.title, first.starts_at)),
+            );
         }
         Ok(Arrangement { placement, shifted })
     }
@@ -377,6 +429,7 @@ impl Planner {
     }
 
     fn add(&mut self, job: &Job, spans: &[Span]) {
+        let miss_count = self.task(job.task_id).map_or(0, |task| task.miss_count);
         for span in spans {
             let id = Uuid::new_v4();
             self.added.push(id);
@@ -388,6 +441,8 @@ impl Planner {
                 ends_at: span.ends_at,
                 status: BlockStatus::Planned,
                 snooze_count: 0,
+                due_at: job.due_at,
+                miss_count,
             });
         }
     }
@@ -443,6 +498,8 @@ mod tests {
             ends_at: at(start) + Duration::minutes(minutes),
             status,
             snooze_count: 0,
+            due_at: None,
+            miss_count: 0,
         }
     }
 
@@ -474,7 +531,7 @@ mod tests {
         );
         let results = planner.fill();
         assert_eq!(results.len(), 1);
-        assert_eq!(start(&planner, 2), "23T10:10");
+        assert_eq!(start(&planner, 2), "24T09:00");
         assert_eq!(planner.added().len(), 1);
     }
 
@@ -497,7 +554,7 @@ mod tests {
             "23T10:00",
         );
         planner.fill();
-        assert_eq!(start(&planner, 1), "23T10:00");
+        assert_eq!(start(&planner, 1), "24T09:00");
     }
 
     #[test]
@@ -507,11 +564,8 @@ mod tests {
             vec![block(1, "23T09:00", 180, BlockStatus::Planned)],
             "23T08:00",
         );
-        let urgent = Uuid::from_u128(2);
-        assert_eq!(planner.fill()[&urgent], Err(Problem::Deadline));
-        assert_eq!(planner.choices(urgent), [Choice::OverLimit, Choice::Shift]);
-        let arranged = planner.arrange(urgent, Choice::Shift).unwrap();
-        assert_eq!(arranged.shifted.len(), 1);
+        assert!(planner.fill()[&Uuid::from_u128(2)].is_ok());
+        assert_eq!(planner.shifted(), [("T1".to_owned(), at("24T09:00"))]);
         assert_eq!(start(&planner, 2), "23T09:00");
         assert_eq!(start(&planner, 1), "24T09:00");
         assert_eq!(planner.moved().len(), 1);
@@ -533,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn jam_pilihan_yang_bentrok_bisa_menggeser_atau_cari_waktu_lain() {
+    fn jam_pilihan_menggeser_tugas_yang_jamnya_bebas() {
         let mut wanted = task(2, 60, None);
         wanted.fixed_start = Some(at("23T09:30"));
         let mut planner = planner(
@@ -541,15 +595,86 @@ mod tests {
             vec![block(1, "23T09:00", 60, BlockStatus::Planned)],
             "23T08:00",
         );
+        assert!(planner.fill()[&Uuid::from_u128(2)].is_ok());
+        assert_eq!(start(&planner, 2), "23T09:30");
+        assert_eq!(start(&planner, 1), "24T09:00");
+    }
+
+    #[test]
+    fn dua_jam_pilihan_yang_bentrok_tidak_saling_menggeser() {
+        let mut wanted = [task(1, 60, None), task(2, 60, None)];
+        for task in &mut wanted {
+            task.fixed_start = Some(at("23T09:00"));
+        }
+        let mut planner = planner(
+            wanted.to_vec(),
+            vec![block(1, "23T09:00", 60, BlockStatus::Planned)],
+            "23T08:00",
+        );
         let id = Uuid::from_u128(2);
         assert!(matches!(
             planner.fill()[&id],
-            Err(Problem::Conflict { movable: true, .. })
+            Err(Problem::Conflict { movable: false, .. })
         ));
-        assert_eq!(planner.choices(id), [Choice::Shift, Choice::AnyTime]);
-        planner.arrange(id, Choice::Shift).unwrap();
-        assert_eq!(start(&planner, 2), "23T09:30");
-        assert_eq!(start(&planner, 1), "23T10:40");
+        assert_eq!(planner.choices(id), [Choice::AnyTime]);
+    }
+
+    #[test]
+    fn mulai_besok_dan_selesai_paling_lambat_tiga_hari_sebelum_deadline() {
+        let place = |due, now| {
+            let mut planner = planner(vec![task(1, 60, due)], Vec::new(), now);
+            planner.fill();
+            start(&planner, 1)
+        };
+        assert_eq!(place(None, "21T08:00"), "22T09:00");
+        assert_eq!(place(Some("25T23:59"), "21T08:00"), "22T09:00");
+        assert_eq!(place(Some("24T23:59"), "21T08:00"), "21T09:00");
+        assert_eq!(place(Some("21T23:59"), "21T08:00"), "21T09:00");
+        assert_eq!(place(Some("20T23:59"), "21T08:00"), "21T09:00");
+    }
+
+    #[test]
+    fn hari_sebelum_h3_penuh_memakai_hari_ini_lebih_dulu() {
+        let mut fixed = task(1, 180, None);
+        fixed.fixed_start = Some(at("22T09:00"));
+        let mut planner = planner(
+            vec![fixed, task(2, 60, Some("25T23:59"))],
+            vec![block(1, "22T09:00", 180, BlockStatus::Planned)],
+            "21T08:00",
+        );
+        planner.fill();
+        assert_eq!(start(&planner, 2), "21T09:00");
+    }
+
+    #[test]
+    fn tugas_baru_yang_ikut_tergeser_dilaporkan_di_jam_akhirnya() {
+        let mut wanted = task(3, 180, None);
+        wanted.priority = 1;
+        let mut planner = planner(
+            vec![wanted, task(2, 60, Some("22T17:00"))],
+            vec![block(3, "22T09:00", 180, BlockStatus::Planned)],
+            "22T08:00",
+        );
+        planner.release(Uuid::from_u128(3));
+        let results = planner.fill();
+        for id in [2, 3] {
+            let id = Uuid::from_u128(id);
+            let placement = results[&id].as_ref().unwrap();
+            assert_eq!(planner.starts_at(id), Some(placement.spans[0].starts_at));
+        }
+        assert!(planner.shifted().is_empty());
+    }
+
+    #[test]
+    fn kuning_hanya_untuk_yang_pernah_terlewat_di_hari_deadline() {
+        let mut late = block(1, "23T15:00", 60, BlockStatus::Planned);
+        late.due_at = Some(at("23T23:59"));
+        assert!(!is_last_chance(&late, at("23T08:00")));
+        late.miss_count = 1;
+        assert!(is_last_chance(&late, at("23T08:00")));
+        assert!(!is_last_chance(&late, at("22T23:59")));
+        late.status = BlockStatus::Done;
+        assert!(!is_last_chance(&late, at("23T08:00")));
     }
 
     #[test]
@@ -568,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn ringkasan_memisahkan_sekarang_terlewat_dan_berikutnya() {
+    fn ringkasan_menyembunyikan_yang_terlewat() {
         let planner = planner(
             vec![task(1, 60, None), task(2, 60, None), task(3, 60, None)],
             vec![
@@ -580,7 +705,7 @@ mod tests {
         );
         let overview = planner.overview();
         assert_eq!(overview.current.unwrap().title, "T2");
-        assert_eq!(overview.late[0].title, "T1");
+        assert_eq!(overview.next.len(), 1);
         assert_eq!(overview.next[0].title, "T3");
     }
 
@@ -596,7 +721,7 @@ mod tests {
         );
         let overview = planner.overview();
         assert_eq!(overview.current.unwrap().title, "T1");
-        assert_eq!(overview.late[0].title, "T2");
+        assert_eq!(overview.next[0].title, "T2");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use sqlx::{Acquire, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -10,7 +10,7 @@ use crate::{
     db,
     domain::{
         model::{Block, BlockStatus, MsgMode, Task, TaskPatch, TaskStatus},
-        planner::{Choice, GRACE_MINUTES, Planner, Results, is_open},
+        planner::{Choice, Planner, Results, is_open},
         reply::{self, Outcome},
         routine,
     },
@@ -63,6 +63,11 @@ pub async fn replan(
 }
 
 impl Plan {
+    pub fn tell(&self, mut sentences: Vec<String>) -> String {
+        sentences.extend(reply::shifted(&self.planner.shifted(), self.planner.now()));
+        sentences.join(" ")
+    }
+
     pub fn finish(&self, answer: Answer, changed: &[(Outcome, Task)]) -> Answer {
         let concerns = |id: Uuid| changed.iter().any(|(_, task)| task.id == id);
         let blocked: Vec<Stuck> = stuck(&self.planner)
@@ -155,7 +160,7 @@ pub async fn update(
     .await?;
     commit(tx, owner, now).await?;
     let changed = [(Outcome::of(patch.status), after)];
-    let text = reply::compose(&changed, &plan.results, now);
+    let text = plan.tell(vec![reply::compose(&changed, &plan.results, now)]);
     Ok(plan.finish(Answer::text(text, MsgMode::Text), &changed))
 }
 
@@ -242,13 +247,12 @@ pub async fn keep_up(
     owner: Uuid,
     now: DateTime<Utc>,
 ) -> sqlx::Result<Option<Vec<Task>>> {
-    let ended_by = now - Duration::minutes(GRACE_MINUTES);
     let behind = db::routines::is_behind(conn, owner, now).await?;
-    if !behind && !db::plan::has_missed(conn, owner, ended_by).await? {
+    if !behind && !db::plan::has_missed(conn, owner, now).await? {
         return Ok(None);
     }
     let mut tx = begin(conn, owner).await?;
-    let missed = db::plan::mark_missed(&mut tx, owner, ended_by).await?;
+    let missed = db::plan::mark_missed(&mut tx, owner, now).await?;
     if missed.is_empty() && !behind {
         return Ok(None);
     }

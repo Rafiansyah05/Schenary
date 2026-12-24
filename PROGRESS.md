@@ -56,7 +56,6 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 - Versi 0.1.1 (24 Desember 2026): tombol **Lihat jadwal** membuka daftar **Hari ini** dan **Besok**. Lolos 23 langkah di browser dengan data tiruan. Terpasang di laptop, tetapi belum dicoba dengan akun asli.
 - Baris jadwal di pulau bisa dipilih, lalu dikerjakan, diselesaikan, atau ditunda tanpa menutup daftar. Jadwal lama yang terlewat tidak ditampilkan lagi. Lolos 11 langkah di browser dengan data tiruan.
 - Saat teks lebih dari satu baris, pulau memakai bentuk yang lebih tinggi. Kolomnya tampil paling banyak 3 baris, sisanya digulir. Lolos 8 langkah di browser.
-- Pulau berwarna kuning selama 15 menit setelah jadwal berakhir tanpa ditanggapi. Setelah itu jadwalnya dipindah otomatis.
 - Alamat web ditanam saat build lewat `SCHENARY_WEB_URL`, jadi installer dibuat ulang setelah web punya alamat tetap.
 - Pulau menyala bersama Windows. Pendaftarannya ditulis installer lewat `desktop/installer.nsh`, dan dihapus oleh uninstaller bawaan Tauri.
 - Installer disajikan web dari `web/public/unduh/Schenary.exe`, dengan tombol unduh di **Atur** yang hanya tampil di Windows.
@@ -68,6 +67,15 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 - AI sekarang menerima jadwal tiap tugas, supaya "undur sejam" bisa dihitung.
 - Migrasi `0002_routines.sql` diterapkan ke Supabase asli pada 24 Desember 2026.
 - Tes: 69 tes unit, 40 tes integrasi, 11 langkah browser rutinitas, dan 23 langkah browser pulau. Semuanya di Postgres lokal dengan AI dan suara tiruan.
+
+## Aturan penempatan baru (24 Desember 2026)
+
+- Tugas baru ditempatkan mulai besok sampai H-3 sebelum deadline. Kalau tidak muat, hari ini dipakai dan jadwal lain yang longgar digeser. Jawabannya menyebut apa saja yang digeser.
+- Jadwal terlewat dipindah pada putaran worker berikutnya (paling lama sekitar 15 detik) dan tidak tampil lagi di jam lamanya. Kuning hanya di hari deadline.
+- Jadwal bisa diubah dari pulau lewat **Ubah**, memakai form yang sama dengan web.
+- Kolom tanggal dan jam dibatasi selebar layarnya. Lolos di Edge pada lebar 320 sampai 1280 px. Safari di iPhone belum dicoba.
+- Tes: 74 tes unit, 41 tes integrasi, dan 14 langkah browser baru. Tes browser lama untuk tugas, jadwal, suara, pengingat, rutinitas, dan pulau juga lolos.
+- Belum diuji: aplikasi pulau di Windows dengan form baru, dan DeepSeek asli dengan instruksi "kerjakan hari ini".
 
 ## Perlu diperhatikan
 

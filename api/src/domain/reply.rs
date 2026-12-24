@@ -101,15 +101,19 @@ pub fn arranged(title: &str, arrangement: &Arrangement, now: DateTime<Utc>) -> S
         scheduled(&arrangement.placement, now),
         limit_note(&arrangement.placement)
     );
-    if !arrangement.shifted.is_empty() {
-        let shifted = arrangement
-            .shifted
-            .iter()
-            .map(|(title, span)| format!("{title} ke {}", moment(span.starts_at, now)))
-            .collect();
-        text.push_str(&format!(" Digeser: {}.", join(shifted)));
+    if let Some(note) = shifted(&arrangement.shifted, now) {
+        text.push(' ');
+        text.push_str(&note);
     }
     text
+}
+
+pub fn shifted(tasks: &[(String, DateTime<Utc>)], now: DateTime<Utc>) -> Option<String> {
+    let moved = tasks
+        .iter()
+        .map(|(title, starts_at)| format!("{title} ke {}", moment(*starts_at, now)))
+        .collect();
+    (!tasks.is_empty()).then(|| format!("Digeser: {}.", join(moved)))
 }
 
 pub fn routine_saved(

@@ -40,6 +40,8 @@ pub struct Block {
     pub ends_at: DateTime<Utc>,
     pub status: BlockStatus,
     pub snooze_count: i16,
+    pub due_at: Option<DateTime<Utc>>,
+    pub miss_count: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]

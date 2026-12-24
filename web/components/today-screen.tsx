@@ -6,8 +6,8 @@ import { dayOf, longDay, moment, timeOf, timeRange, today } from "@/lib/time";
 import type { Block } from "@/lib/types";
 import { BalanceWarning } from "./balance-warning";
 import { BlockActions } from "./block-actions";
+import { BlockState } from "./block-state";
 import { Failure, Skeleton } from "./feedback";
-import { LateIcon } from "./icons";
 import { useOverlays } from "./overlays";
 import { Screen, Section } from "./screen";
 import { StuckCard } from "./stuck-card";
@@ -18,7 +18,7 @@ export function TodayScreen() {
   const { data, error } = useResource(todayData, EVERY_MINUTE);
   const usage = useResource(usageData);
   const { editTask } = useOverlays();
-  const empty = data && !data.current && [data.late, data.next, data.stuck].every((list) => list.length === 0);
+  const empty = data && !data.current && data.next.length === 0 && data.stuck.length === 0;
 
   return (
     <Screen title={longDay(today())} composer>
@@ -30,16 +30,12 @@ export function TodayScreen() {
         <Section title={data.current.status === "in_progress" ? "Sedang dikerjakan" : "Sekarang"}>
           <article className="rounded-card border border-line bg-surface p-5">
             <h3 className="text-xl font-medium break-words">{data.current.title}</h3>
-            <p className="tabular mt-1 mb-5 text-ink-2">
+            <p className="tabular mt-1 mb-5 flex flex-wrap gap-x-3 text-ink-2">
               {timeRange(data.current.starts_at, data.current.ends_at)}
+              {data.current.late && <BlockState block={data.current} />}
             </p>
             <BlockActions key={data.current.id} block={data.current} />
           </article>
-        </Section>
-      )}
-      {data && data.late.length > 0 && (
-        <Section title="Terlewat">
-          <Rows blocks={data.late} late />
         </Section>
       )}
       {data && data.stuck.length > 0 && (
@@ -65,7 +61,7 @@ export function TodayScreen() {
   );
 }
 
-function Rows({ blocks, late = false }: { blocks: Block[]; late?: boolean }) {
+function Rows({ blocks }: { blocks: Block[] }) {
   const { openBlock } = useOverlays();
 
   return (
@@ -77,11 +73,15 @@ function Rows({ blocks, late = false }: { blocks: Block[]; late?: boolean }) {
             className="flex min-h-12 w-full items-baseline gap-4 rounded-xl px-3 py-2.5 text-left hover:bg-surface active:opacity-70"
             onClick={() => openBlock(block)}
           >
-            <span className={`tabular shrink-0 ${late ? "flex items-center gap-1 text-warning" : "text-ink-2"}`}>
-              {late && <LateIcon />}
+            <span className="tabular shrink-0 text-ink-2">
               {dayOf(block.starts_at) === today() ? timeOf(block.starts_at) : moment(block.starts_at)}
             </span>
-            <span className="min-w-0 text-base font-medium break-words">{block.title}</span>
+            <span className="min-w-0">
+              <span className="block text-base font-medium break-words">{block.title}</span>
+              <span className="block text-[13px]">
+                <BlockState block={block} />
+              </span>
+            </span>
           </button>
         </li>
       ))}

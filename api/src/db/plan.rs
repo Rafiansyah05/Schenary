@@ -50,7 +50,8 @@ pub async fn load(
                 from tasks where user_id = $1 and status = 'active'
                 order by created_at) t) as tasks,
             (select coalesce(json_agg(k), '[]'::json) from (
-                select b.id, b.task_id, t.title, b.starts_at, b.ends_at, b.status, b.snooze_count
+                select b.id, b.task_id, t.title, b.starts_at, b.ends_at, b.status, b.snooze_count,
+                       t.due_at, t.miss_count
                 from schedule_blocks b
                 join tasks t on t.id = b.task_id
                 where b.user_id = $1
@@ -114,11 +115,12 @@ pub async fn between(
     until: DateTime<Utc>,
 ) -> sqlx::Result<Vec<Block>> {
     sqlx::query_as(
-        "select b.id, b.task_id, t.title, b.starts_at, b.ends_at, b.status, b.snooze_count
+        "select b.id, b.task_id, t.title, b.starts_at, b.ends_at, b.status, b.snooze_count,
+                       t.due_at, t.miss_count
          from schedule_blocks b
          join tasks t on t.id = b.task_id
          where b.user_id = $1 and b.starts_at >= $2 and b.starts_at < $3
-           and b.status not in ('moved', 'cancelled')
+           and b.status not in ('moved', 'cancelled', 'missed')
          order by b.starts_at",
     )
     .bind(owner)
@@ -130,7 +132,8 @@ pub async fn between(
 
 pub async fn open(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<Vec<Block>> {
     sqlx::query_as(
-        "select b.id, b.task_id, t.title, b.starts_at, b.ends_at, b.status, b.snooze_count
+        "select b.id, b.task_id, t.title, b.starts_at, b.ends_at, b.status, b.snooze_count,
+                       t.due_at, t.miss_count
          from schedule_blocks b
          join tasks t on t.id = b.task_id
          where b.user_id = $1 and b.status in ('planned', 'in_progress')
@@ -199,14 +202,14 @@ pub async fn close_task(
 pub async fn has_missed(
     conn: &mut PgConnection,
     owner: Uuid,
-    ended_by: DateTime<Utc>,
+    now: DateTime<Utc>,
 ) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "select exists (select 1 from schedule_blocks
                         where user_id = $1 and status = 'planned' and ends_at <= $2)",
     )
     .bind(owner)
-    .bind(ended_by)
+    .bind(now)
     .fetch_one(conn)
     .await
 }
@@ -214,7 +217,7 @@ pub async fn has_missed(
 pub async fn mark_missed(
     conn: &mut PgConnection,
     owner: Uuid,
-    ended_by: DateTime<Utc>,
+    now: DateTime<Utc>,
 ) -> sqlx::Result<Vec<Uuid>> {
     sqlx::query_scalar(
         "update schedule_blocks set status = 'missed'
@@ -222,7 +225,7 @@ pub async fn mark_missed(
          returning task_id",
     )
     .bind(owner)
-    .bind(ended_by)
+    .bind(now)
     .fetch_all(conn)
     .await
 }
