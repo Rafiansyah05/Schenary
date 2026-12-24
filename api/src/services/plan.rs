@@ -1,0 +1,321 @@
+use chrono::{DateTime, Duration, Utc};
+use sqlx::{Acquire, PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+use super::{
+    answer::{Answer, Stuck, stuck},
+    reminders,
+};
+use crate::{
+    db,
+    domain::{
+        model::{Block, BlockStatus, MsgMode, Task, TaskPatch, TaskStatus},
+        planner::{Choice, GRACE_MINUTES, Planner, Results, is_open},
+        reply::{self, Outcome},
+    },
+    error::AppError,
+};
+
+const MAX_SNOOZE: i16 = 2;
+
+pub struct Plan {
+    pub planner: Planner,
+    pub results: Results,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockAction {
+    Start,
+    Done,
+    Snooze,
+}
+
+pub async fn begin<'a>(
+    conn: &'a mut PgConnection,
+    owner: Uuid,
+) -> sqlx::Result<Transaction<'a, Postgres>> {
+    let mut tx = conn.begin().await?;
+    db::plan::lock(&mut tx, owner).await?;
+    Ok(tx)
+}
+
+pub async fn commit(
+    mut tx: Transaction<'_, Postgres>,
+    owner: Uuid,
+    now: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    reminders::sync(&mut tx, owner, now).await?;
+    tx.commit().await
+}
+
+pub async fn replan(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    now: DateTime<Utc>,
+    release: impl FnOnce(&mut Planner),
+) -> sqlx::Result<Plan> {
+    let mut planner = db::plan::load(conn, owner, now).await?;
+    release(&mut planner);
+    let results = planner.fill();
+    db::plan::save(conn, owner, &planner).await?;
+    Ok(Plan { planner, results })
+}
+
+impl Plan {
+    pub fn finish(&self, answer: Answer, changed: &[(Outcome, Task)]) -> Answer {
+        let concerns = |id: Uuid| changed.iter().any(|(_, task)| task.id == id);
+        let blocked: Vec<Stuck> = stuck(&self.planner)
+            .into_iter()
+            .filter(|stuck| concerns(stuck.task.id))
+            .collect();
+        let tasks = changed
+            .iter()
+            .map(|(_, task)| task)
+            .filter(|task| task.status == TaskStatus::Active)
+            .filter(|task| blocked.iter().all(|stuck| stuck.task.id != task.id))
+            .map(|task| Task {
+                scheduled_at: self.planner.starts_at(task.id),
+                ..task.clone()
+            })
+            .collect();
+        Answer {
+            tasks,
+            created: changed
+                .iter()
+                .filter(|(outcome, _)| *outcome == Outcome::Created)
+                .map(|(_, task)| task.id)
+                .collect(),
+            stuck: blocked,
+            ..answer
+        }
+    }
+}
+
+pub async fn change(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    before: &Task,
+    patch: &TaskPatch,
+    now: DateTime<Utc>,
+) -> Result<Task, AppError> {
+    let after = db::tasks::patch(conn, owner, before.id, patch)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    match after.status {
+        TaskStatus::Done => db::plan::close_task(conn, owner, after.id, Some(now)).await?,
+        TaskStatus::Cancelled => db::plan::close_task(conn, owner, after.id, None).await?,
+        TaskStatus::Active => {}
+    }
+    Ok(after)
+}
+
+pub fn release_changed(planner: &mut Planner, before: &Task, after: &Task) {
+    let retimed =
+        before.fixed_start != after.fixed_start || before.duration_min != after.duration_min;
+    let overdue = before.due_at != after.due_at
+        && after
+            .due_at
+            .is_some_and(|due| planner.ends_after(after.id, due));
+    if retimed || overdue {
+        planner.release(after.id);
+    }
+}
+
+pub async fn update(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    id: Uuid,
+    patch: &TaskPatch,
+    now: DateTime<Utc>,
+) -> Result<Answer, AppError> {
+    let mut tx = begin(conn, owner).await?;
+    let before = db::tasks::find(&mut tx, owner, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let after = change(&mut tx, owner, &before, patch, now).await?;
+    let plan = replan(&mut tx, owner, now, |planner| {
+        release_changed(planner, &before, &after);
+    })
+    .await?;
+    commit(tx, owner, now).await?;
+    let changed = [(Outcome::of(patch.status), after)];
+    let text = reply::compose(&changed, &plan.results, now);
+    Ok(plan.finish(Answer::text(text, MsgMode::Text), &changed))
+}
+
+pub async fn remove(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), AppError> {
+    let mut tx = begin(conn, owner).await?;
+    if !db::tasks::delete(&mut tx, owner, id).await? {
+        return Err(AppError::NotFound);
+    }
+    replan(&mut tx, owner, now, |_| {}).await?;
+    commit(tx, owner, now).await?;
+    Ok(())
+}
+
+pub async fn arrange(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    id: Uuid,
+    choice: Choice,
+    now: DateTime<Utc>,
+) -> Result<Answer, AppError> {
+    let mut tx = begin(conn, owner).await?;
+    let mut planner = db::plan::load(&mut tx, owner, now).await?;
+    let task = planner.task(id).cloned().ok_or(AppError::NotFound)?;
+    if planner.starts_at(id).is_some() {
+        return Err(AppError::Stale);
+    }
+    let arrangement = planner
+        .arrange(id, choice)
+        .map_err(|_| AppError::Invalid("Pilihan ini sudah tidak bisa dipakai."))?;
+    if choice == Choice::AnyTime {
+        let patch = TaskPatch {
+            fixed_start: Some(None),
+            ..TaskPatch::default()
+        };
+        db::tasks::patch(&mut tx, owner, id, &patch).await?;
+    }
+    db::plan::save(&mut tx, owner, &planner).await?;
+    commit(tx, owner, now).await?;
+    let text = reply::arranged(&task.title, &arrangement, now);
+    Ok(Answer {
+        tasks: vec![Task {
+            scheduled_at: planner.starts_at(id),
+            ..task
+        }],
+        ..Answer::text(text, MsgMode::Text)
+    })
+}
+
+pub async fn act(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    block_id: Uuid,
+    action: BlockAction,
+    now: DateTime<Utc>,
+) -> Result<Answer, AppError> {
+    let mut tx = begin(conn, owner).await?;
+    let open = db::plan::open(&mut tx, owner).await?;
+    let block = open
+        .iter()
+        .find(|block| block.id == block_id)
+        .ok_or(AppError::Stale)?;
+    let text = match action {
+        BlockAction::Start => start(&mut tx, owner, block, &open).await?,
+        BlockAction::Done => done(&mut tx, owner, block, &open, now).await?,
+        BlockAction::Snooze => snooze(&mut tx, owner, block, now).await?,
+    };
+    commit(tx, owner, now).await?;
+    Ok(Answer::text(text, MsgMode::Text))
+}
+
+pub async fn reschedule_missed(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    now: DateTime<Utc>,
+) -> sqlx::Result<Option<Vec<Task>>> {
+    let ended_by = now - Duration::minutes(GRACE_MINUTES);
+    if !db::plan::has_missed(conn, owner, ended_by).await? {
+        return Ok(None);
+    }
+    let mut tx = begin(conn, owner).await?;
+    let missed = db::plan::mark_missed(&mut tx, owner, ended_by).await?;
+    if missed.is_empty() {
+        return Ok(None);
+    }
+    db::tasks::count_miss(&mut tx, owner, &missed, now).await?;
+    let plan = replan(&mut tx, owner, now, |_| {}).await?;
+    commit(tx, owner, now).await?;
+    Ok(Some(
+        plan.planner
+            .stuck()
+            .into_iter()
+            .map(|(task, _)| task)
+            .filter(|task| missed.contains(&task.id))
+            .cloned()
+            .collect(),
+    ))
+}
+
+pub async fn act_on_active(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    action: BlockAction,
+    now: DateTime<Utc>,
+) -> Result<String, AppError> {
+    let planner = db::plan::load(conn, owner, now).await?;
+    let Some(block) = planner.active() else {
+        return Ok(reply::NOTHING_ACTIVE.to_owned());
+    };
+    match act(conn, owner, block.id, action, now).await {
+        Ok(answer) => Ok(answer.reply),
+        Err(AppError::Invalid(message)) => Ok(message.to_owned()),
+        Err(error) => Err(error),
+    }
+}
+
+async fn start(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    block: &Block,
+    open: &[Block],
+) -> Result<String, AppError> {
+    if open
+        .iter()
+        .any(|other| other.status == BlockStatus::InProgress && other.id != block.id)
+    {
+        return Err(AppError::Invalid("Selesaikan dulu yang sedang dikerjakan."));
+    }
+    db::plan::set_status(conn, owner, block.id, BlockStatus::InProgress).await?;
+    Ok(format!("{} dimulai.", block.title))
+}
+
+async fn done(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    block: &Block,
+    open: &[Block],
+    now: DateTime<Utc>,
+) -> Result<String, AppError> {
+    db::plan::set_status(conn, owner, block.id, BlockStatus::Done).await?;
+    let next = open
+        .iter()
+        .filter(|other| {
+            other.task_id == block.task_id && other.id != block.id && is_open(other.status)
+        })
+        .map(|other| other.starts_at)
+        .min();
+    if next.is_none() {
+        let patch = TaskPatch::status(TaskStatus::Done);
+        db::tasks::patch(conn, owner, block.task_id, &patch).await?;
+    }
+    replan(conn, owner, now, |_| {}).await?;
+    Ok(reply::block_done(&block.title, next, now))
+}
+
+async fn snooze(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    block: &Block,
+    now: DateTime<Utc>,
+) -> Result<String, AppError> {
+    if block.snooze_count >= MAX_SNOOZE {
+        return Err(AppError::Invalid(
+            "Sudah ditunda dua kali. Kerjakan, selesaikan, atau ubah jamnya.",
+        ));
+    }
+    let span = db::plan::load(conn, owner, now)
+        .await?
+        .later(block)
+        .ok_or(AppError::Invalid(
+            "Tidak ada waktu kosong sebelum deadline.",
+        ))?;
+    db::plan::postpone(conn, owner, block.id, span.starts_at, span.ends_at).await?;
+    Ok(reply::postponed(&block.title, span.starts_at, now))
+}

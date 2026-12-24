@@ -1,0 +1,61 @@
+# Progres
+
+| Tahap | Isi | Status |
+|---|---|---|
+| 1 | Database, login, CRUD tugas, teks ke AI ke tugas | Kode selesai, menunggu uji dengan login dan DeepSeek asli |
+| 2 | Scheduler, layar Hari Ini, Jadwal, Atur, dan pengaturan awal | Kode dan tes otomatis selesai, menunggu uji dengan login dan DeepSeek asli |
+| 3 | VN dan jawaban suara | Kode dan tes otomatis selesai, menunggu uji dengan suara dan Azure asli |
+| 4 | PWA, push, reschedule, notifikasi bertingkat, SSE, Docker, panduan deploy | Kode dan tes otomatis selesai, menunggu deploy dan uji di HP |
+| 5 | Kecepatan dan biaya | Kode dan tes otomatis selesai, biaya asli menunggu pemakaian DeepSeek |
+| 6 | Pulau Tauri | Kode dan tes otomatis selesai, menunggu alamat web asli dan uji harian |
+
+Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asli, lalu deploy.
+
+## Catatan tahap 1
+
+- Migrasi `0001_init.sql` diterapkan ke proyek Supabase Singapura (`ap-southeast-1`) pada 23 Desember 2026. Proyek lama di `eu-west-1` tidak dipakai lagi.
+
+## Catatan tahap 2
+
+- Tes: 53 tes unit, 19 tes integrasi (Postgres lokal dan Supabase asli), 27 langkah di Edge dengan login dan AI tiruan pada lebar 320, 380, 768, dan 1366 px.
+- Endpoint tambahan di luar tabel PRD: `POST /v1/tasks/{id}/schedule`, untuk menjalankan pilihan di F6.5.
+- `PATCH /v1/tasks/{id}` sekarang membalas jawaban berisi kalimat dan jadwal, bukan hanya tugas.
+
+## Catatan tahap 3
+
+- Tes: 63 tes unit, 32 tes integrasi, 12 langkah browser dengan mikrofon dan Azure tiruan. Kunci dan wilayah Azure asli sudah dicek lewat daftar suara, tanpa memakai kuota.
+- Tes integrasi lokal kadang gagal di putaran pertama (server tiruan tidak terjawab, waktunya 20 detik, bukan 10), lalu lolos di putaran berikutnya. Dugaan: pemindai antivirus. Belum terbukti.
+- API butuh `ffmpeg` di komputer yang menjalankannya. Image Docker sudah memasangnya.
+- `POST /v1/messages/voice` membalas `heard` (teks yang terdengar) bersama jawaban. Kalau AI gagal, `heard` tetap dikirim supaya tidak perlu merekam ulang.
+- Tombol Perbaiki menghapus tugas baru dari VN itu, lalu mengirim teks yang sudah diperbaiki.
+- Cache suara ada di memori API, 64 kalimat terakhir, dan hilang saat API dinyalakan ulang.
+
+## Catatan tahap 4
+
+- Tes: 61 tes unit, 25 tes integrasi, 27 langkah browser tahap 2, dan 9 langkah browser tahap 4. Tes yang butuh database juga lolos di Supabase asli.
+- Push asli terbukti sampai ke Edge lewat layanan Microsoft dengan kunci tes. Android dan iPhone belum dicoba.
+- Enkripsi push ditulis sendiri di `api/src/push.rs` karena crate `web-push` di PRD butuh OpenSSL. Hasilnya dicocokkan dengan contoh resmi RFC 8291.
+- Pengingat yang jatuh di jam tenang digeser ke akhir jam tenang, atau dilewati kalau jadwalnya sudah lewat.
+- `docker-compose.yml` sudah divalidasi, tetapi image belum pernah dibangun.
+- Langkah deploy ada di `docs/Panduan Deploy.md`.
+
+## Catatan tahap 5
+
+- JS awal (skrip di HTML, gzip) turun dari 180 KB ke 150 KB. Pustaka login dimuat hanya saat login atau sesi perlu diperbarui.
+- Diukur di Edge dengan 4G lambat dan CPU 4x lebih pelan, server di laptop: kunjungan ulang sekitar 0,5 detik (target 1,5), kunjungan pertama sekitar 2,2 detik.
+- Satu pesan lewat AI memakai sekitar 14 kueri. Dari laptop ke Supabase Singapura satu kueri sekitar 27 ms, jadi bagian database sekitar 0,4 detik. Waktu DeepSeek dan Azure asli belum diukur.
+- `GET /v1/usage` membaca `ai_usage` dan sisa saldo DeepSeek (`/user/balance`, diingat 10 menit). Hanya saldo USD yang dibaca.
+- Peringatan muncul saat biaya tercatat mencapai 75% dari biaya tercatat ditambah sisa saldo. Pemakaian kunci DeepSeek di luar Schenary tidak ikut tercatat.
+- Harga DeepSeek di `api/src/ai/cost.rs` dicocokkan dengan dokumentasi resmi pada 24 Desember 2026. Libur Tiongkok tetap dihitung sebagai jam peak.
+
+## Catatan tahap 6
+
+- Aplikasi ada di `desktop/`, halamannya `/island` di web.
+- Tes: 11 langkah di aplikasi Windows yang berjalan (ukuran, posisi, login, tombol, notifikasi, izin, satu jendela), ditambah klik mouse asli untuk buka, klik di luar, dan Esc.
+- Perombakan 23 Desember 2026: input teks dan VN, tombol ikon, bisa dilipat ke tepi atas. Halamannya lolos 15 langkah di browser, tetapi aplikasi Windows dengan ukuran dan izin mikrofon baru belum dibangun dan belum diuji.
+- Pulau berwarna kuning selama 15 menit setelah jadwal berakhir tanpa ditanggapi. Setelah itu jadwalnya dipindah otomatis.
+- Alamat web ditanam saat build lewat `SCHENARY_WEB_URL`, jadi installer dibuat ulang setelah web punya alamat tetap.
+
+## Perlu diperhatikan
+
+- Satu perjalanan bolak-balik ke database dari Indonesia sekitar 40 ms.

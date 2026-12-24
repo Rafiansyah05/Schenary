@@ -1,0 +1,40 @@
+services:
+  api:
+    build: ./api
+    image: schenary-api
+    restart: unless-stopped
+    env_file:
+      - path: ./api/.env
+        format: raw
+    environment:
+      BIND_ADDR: 0.0.0.0:8080
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file:
+      - path: ./api/.env.tunnel
+        required: false
+        format: raw
+    depends_on: [api]
+    mem_limit: 128m
+    cpus: 0.25
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
