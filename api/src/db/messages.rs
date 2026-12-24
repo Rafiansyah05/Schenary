@@ -42,7 +42,7 @@ pub async fn load_context(
                          due_at nulls last
                 limit 20) t) as tasks,
             (select coalesce(json_agg(r), '[]'::json) from (
-                select id, title, weekdays, start_time, duration_min, priority
+                select id, title, weekdays, month_day, start_time, duration_min, priority
                 from routines where user_id = $1
                 order by start_time, title) r) as routines,
             (select coalesce(json_agg(m order by m.created_at), '[]'::json) from (

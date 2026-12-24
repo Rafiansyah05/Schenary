@@ -335,7 +335,7 @@ async fn snooze(
 ) -> Result<String, AppError> {
     if block.snooze_count >= MAX_SNOOZE {
         return Err(AppError::Invalid(
-            "Sudah ditunda dua kali. Kerjakan, selesaikan, atau ubah jamnya.",
+            "Udah ditunda dua kali. Kerjakan, selesaikan, atau ubah jamnya.",
         ));
     }
     let span = db::plan::load(conn, owner, now)

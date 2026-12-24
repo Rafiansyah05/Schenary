@@ -25,7 +25,7 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Setiap query wajib memfilter `user_id`, karena koneksi backend melewati RLS.
 - Semua route di `routes::router` melewati `require_owner`.
 - AI hanya membaca teks menjadi JSON (`api/src/ai/contract.rs`). Nomor tugas di prompt adalah urutan daftar, dipetakan ke UUID oleh backend.
-- Kalimat jawaban disusun di `api/src/domain/reply.rs`, bukan oleh AI.
+- Kalimat jawaban disusun di `api/src/domain/reply.rs`, bukan oleh AI. Gayanya santai, dan `domain/spoken.rs` mengubah jam dan bulan menjadi cara baca lisan sebelum dikirim ke Azure.
 - Jangan membalas dengan kode 502 atau 504, karena Cloudflare menggantinya dengan halamannya sendiri. Pakai 503.
 - Kalau jawaban AI ditolak saat ada pertanyaan tertunda, `services::messages::handle` menutup pertanyaan itu lalu membaca ulang pesannya.
 - `domain/` tidak menyentuh database atau jaringan. Waktu sekarang selalu dikirim sebagai parameter.
@@ -58,6 +58,8 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Pulau lebih besar dari Design.md bagian 10 dan punya bentuk terlipat. Ukurannya ada di `Shape::size` di `desktop/src/main.rs`.
 - Pulau punya daftar jadwal per hari, bisa digeser ke tanggal mana pun (`web/components/agenda.tsx`), tidak ada di PRD. Baris yang dipilih tampil di atas bersama tombolnya.
 - Rutinitas (`routines`) membuat tugas biasa untuk 7 hari dengan `routine_id`. Hari baru diisi `services::routines::extend`, dipanggil `plan::keep_up` dari worker. Menghapus satu hari berarti membatalkannya, supaya tidak dibuat ulang.
+- Rutinitas bulanan memakai `routines.month_day` dengan `weekdays` kosong, dan tugasnya dibuat sampai 31 hari ke depan. Tanggal yang tidak ada di bulan itu jatuh di hari terakhirnya. Rutinitas tahunan belum ada.
+- Suara balasan memakai `id-ID-Gadis:DragonHDLatestNeural`, bukan `id-ID-GadisNeural`. Suara HD mengabaikan nada, jadi pengaturan Nada tidak ditampilkan.
 - Tugas ditempatkan mulai besok sampai H-3 sebelum deadline (`Planner::preferred`). Kalau tidak muat, dicari dari hari ini sampai deadline, lalu tugas lain yang jamnya bebas digeser tanpa bertanya. Tugas berjam tetap tidak pernah digeser, dan batas harian tetap berlaku. Menggantikan PRD F6.3 dan F6.5.
 - Jadwal terlewat langsung dipindah tanpa tenggang 15 menit (PRD F7), dan blok `missed` tidak dikirim ke tampilan.
 - Kuning untuk jadwal terlewat hanya muncul di hari deadline (`planner::is_last_chance`).

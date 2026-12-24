@@ -28,6 +28,7 @@ fn sport(weekdays: &[i16], start_time: &str) -> RoutineInput {
     RoutineInput {
         title: "Olahraga".to_owned(),
         weekdays: weekdays.to_vec(),
+        month_day: None,
         start_time: start_time.parse().unwrap(),
         duration_min: 30,
         priority: 2,
@@ -65,7 +66,7 @@ async fn kalimat_rutin_dibuat_diubah_lalu_dihentikan() {
     .await;
     assert_eq!(
         created.reply,
-        "Olahraga jadi rutinitas: setiap Senin, Rabu, dan Jumat 06.00 sampai 06.30, berikutnya Jumat, 25 Des 06.00."
+        "Olahraga jadi rutinitas: tiap Senin, Rabu, dan Jumat 06.00 sampai 06.30, berikutnya Jumat, 25 Des 06.00."
     );
     assert_eq!(created.created_routines.len(), 1);
     assert_eq!(
@@ -83,7 +84,7 @@ async fn kalimat_rutin_dibuat_diubah_lalu_dihentikan() {
     assert!(
         updated
             .reply
-            .starts_with("Olahraga diperbarui: setiap Kamis dan Sabtu 19.00")
+            .starts_with("Olahraga udah kuubah: tiap Kamis dan Sabtu 19.00")
     );
     assert_eq!(
         starts(&mut tx, owner).await,
@@ -97,9 +98,48 @@ async fn kalimat_rutin_dibuat_diubah_lalu_dihentikan() {
         now,
     )
     .await;
-    assert_eq!(stopped.reply, "Rutinitas Olahraga dihentikan.");
+    assert_eq!(stopped.reply, "Rutinitas Olahraga udah kustop.");
     assert!(blocks(&mut tx, owner).await.is_empty());
     assert!(db::routines::list(&mut tx, owner).await.unwrap().is_empty());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn rutinitas_bulanan_dibuat_lalu_jadi_mingguan() {
+    let (mut tx, owner) = begin().await;
+    let now = at("26T08:00");
+    settings::save(&mut tx, owner, &hours(300), now)
+        .await
+        .unwrap();
+    let created = say(
+        &mut tx,
+        owner,
+        r#"{"items":[],"routines":[{"action":"new","title":"Bayar Claude","month_day":25}]}"#,
+        now,
+    )
+    .await;
+    assert_eq!(
+        created.reply,
+        "Bayar Claude jadi rutinitas: tiap tanggal 25 jam 09.00 sampai 10.00, berikutnya Senin, 25 Jan 09.00."
+    );
+    let next: DateTime<Utc> = "2027-01-25T09:00:00+07:00".parse().unwrap();
+    assert_eq!(starts(&mut tx, owner).await, [next]);
+
+    let updated = say(
+        &mut tx,
+        owner,
+        r#"{"items":[],"routines":[{"action":"update","routine_id":1,"weekdays":[1]}]}"#,
+        now,
+    )
+    .await;
+    assert!(updated.reply.contains("tiap Senin 09.00"));
+    assert_eq!(starts(&mut tx, owner).await, [at("28T09:00")]);
+    let saved = &db::routines::list(&mut tx, owner).await.unwrap()[0];
+    assert_eq!(
+        (saved.weekdays.as_slice(), saved.month_day),
+        (&[1][..], None)
+    );
     tx.rollback().await.unwrap();
 }
 
@@ -221,7 +261,7 @@ async fn bentrok_disebut_harinya_dan_dicarikan_jam_di_hari_itu() {
     assert!(
         answer
             .reply
-            .ends_with("Belum dapat jadwal: jamnya bentrok dengan Kuliah pada Jumat, 25 Des.")
+            .ends_with("Belum dapat jadwal: jamnya bentrok sama Kuliah pada Jumat, 25 Des.")
     );
     let blocked = db::tasks::list(&mut tx, owner, TaskStatus::Active)
         .await
@@ -271,7 +311,7 @@ async fn pengingat_rutin_tidak_langsung_gencar_dan_ai_tahu_jamnya() {
     )
     .await
     .unwrap();
-    assert!(answer.reply.starts_with("Olahraga dijadwalkan besok 11.00"));
+    assert!(answer.reply.starts_with("Olahraga kujadwalin besok 11.00"));
     let sent = fake.requests.lock().unwrap()[0]["messages"][1]["content"]
         .as_str()
         .unwrap()

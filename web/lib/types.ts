@@ -18,6 +18,7 @@ export type Task = {
 export type RoutineInput = {
   title: string;
   weekdays: number[];
+  month_day: number | null;
   start_time: string;
   duration_min: number;
   priority: number;

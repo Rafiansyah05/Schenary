@@ -9,6 +9,11 @@ import type { Routine } from "@/lib/types";
 import { Failure, Skeleton } from "./feedback";
 import { RoutineSheet } from "./routine-sheet";
 
+function repeats({ month_day, weekdays }: Routine) {
+  if (month_day) return `Tiap tanggal ${month_day}`;
+  return weekdays.length === 7 ? "Tiap hari" : showDays(weekdays);
+}
+
 export function RoutineList() {
   const { data: routines, error } = useResource(routinesData);
   const [editing, setEditing] = useState<Routine | "new" | null>(null);
@@ -18,7 +23,7 @@ export function RoutineList() {
       {error && <Failure message={error} onRetry={routinesData.refresh} />}
       {!routines && !error && <Skeleton label="Memuat rutinitas" />}
       {routines?.length === 0 && (
-        <p className="py-6 text-ink-2">Belum ada rutinitas. Contoh: olahraga tiap Senin dan Rabu jam 6 pagi.</p>
+        <p className="py-6 text-ink-2">Belum ada rutinitas. Contoh: olahraga tiap Senin jam 6 pagi, atau bayar langganan tiap tanggal 25.</p>
       )}
       {routines && routines.length > 0 && (
         <ul className="mb-4 flex flex-col gap-3">
@@ -31,7 +36,7 @@ export function RoutineList() {
               >
                 <span className="block text-base font-medium break-words">{routine.title}</span>
                 <span className="tabular flex flex-wrap items-center gap-x-3 text-[13px] text-ink-2">
-                  <span>{routine.weekdays.length === 7 ? "Setiap hari" : showDays(routine.weekdays)}</span>
+                  <span>{repeats(routine)}</span>
                   <span>{routine.start_time.slice(0, 5).replace(":", ".")}</span>
                   <span>{duration(routine.duration_min)}</span>
                 </span>

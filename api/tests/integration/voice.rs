@@ -135,7 +135,10 @@ async fn vn_tanpa_suara_diminta_ulang_tanpa_ai() {
     assert_eq!(response.status(), StatusCode::OK);
     let body = read(response).await;
     assert_eq!(body["heard"], Value::Null);
-    assert_eq!(body["reply"], "Suaramu belum terbaca. Rekam lagi, ya.");
+    assert_eq!(
+        body["reply"],
+        "Suaramu belum kedengeran jelas. Rekam lagi, ya."
+    );
 }
 
 #[tokio::test]
@@ -167,7 +170,7 @@ async fn setelan_suara_tersimpan() {
     let (name, voice) = db::settings::voice(&mut tx, owner).await.unwrap();
     assert_eq!(
         (name.as_str(), voice),
-        ("id-ID-GadisNeural", Voice::default())
+        ("id-ID-Gadis:DragonHDLatestNeural", Voice::default())
     );
     let mut settings = crate::plan::hours(300);
     settings.voice = Voice {

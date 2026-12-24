@@ -86,4 +86,12 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 
 - Permintaan rutinitas bulanan membuat pertanyaan tertunda yang tidak sah, lalu semua pesan sesudahnya ikut ditolak. Sekarang pertanyaan seperti itu ditutup dan pesannya dibaca ulang.
 - Kegagalan AI dan suara memakai kode 503, supaya pesan aslinya tidak diganti Cloudflare.
-- Rutinitas bulanan belum ada. AI diminta memberi tahu dan menawarkan mencatat sekali saja. Aturan ini belum diuji dengan DeepSeek asli.
+
+## Rutinitas bulanan dan suara baru (25 Desember 2026)
+
+- Rutinitas bisa bulanan, lewat pesan, VN, dan form. Tanpa jam berarti mulai 09.00.
+- Suara balasan memakai Gadis HD dengan kecepatan -10%. Kalimatnya dibuat santai dan jamnya dibaca lisan.
+- Skema: `supabase/migrations/0003_monthly_routines_and_voice.sql`.
+- Belum diuji: DeepSeek asli untuk rutinitas bulanan, dan apakah suara HD masuk jatah gratis Azure.
+
+CI/CD: setiap push ke `main` yang mengubah `api` memasang API sendiri lewat langkah `deploy` di `.github/workflows/api.yml`. Token Coolify hangus sekitar 25 Desember 2027.

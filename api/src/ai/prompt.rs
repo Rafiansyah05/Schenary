@@ -55,6 +55,7 @@ pub fn build(
                 "id": index + 1,
                 "title": routine.title,
                 "weekdays": routine.weekdays,
+                "month_day": routine.month_day,
                 "start_time": routine.start_time.format("%H:%M").to_string(),
                 "duration_min": routine.duration_min,
             })

@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     scheduler::{BusyWindow, WorkWindow},
-    settings::{Quiet, Settings, Voice},
+    settings::{Quiet, Settings, VOICE_NAME, Voice},
 };
 
 #[derive(sqlx::FromRow)]
@@ -28,8 +28,8 @@ pub async fn load(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<(bool, S
             coalesce(s.quiet_enabled, true) as quiet_enabled,
             coalesce(s.quiet_start, '23:00') as quiet_start,
             coalesce(s.quiet_end, '06:00') as quiet_end,
-            coalesce(s.voice_rate, 40::smallint) as voice_rate,
-            coalesce(s.voice_pitch, 50::smallint) as voice_pitch,
+            coalesce(s.voice_rate, (-10)::smallint) as voice_rate,
+            coalesce(s.voice_pitch, 0::smallint) as voice_pitch,
             (select coalesce(json_agg(w), '[]'::json) from (
                 select weekday, start_time, end_time from work_hours
                 where user_id = $1 order by weekday, start_time) w) as work_hours,
@@ -85,7 +85,7 @@ pub async fn voice(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<(String
     .fetch_optional(conn)
     .await?;
     Ok(row.map_or_else(
-        || ("id-ID-GadisNeural".to_owned(), Voice::default()),
+        || (VOICE_NAME.to_owned(), Voice::default()),
         |(name, rate, pitch)| (name, Voice { rate, pitch }),
     ))
 }

@@ -105,10 +105,7 @@ export function SettingsScreen() {
           onClick={() => setOpen({ kind: "voice" })}
         >
           Gadis
-          <span className="tabular flex gap-x-4 text-[13px] font-normal text-ink-2">
-            <span>Kecepatan {percent(voice.rate)}</span>
-            <span>Nada {percent(voice.pitch)}</span>
-          </span>
+          <span className="tabular text-[13px] font-normal text-ink-2">Kecepatan {percent(voice.rate)}</span>
         </button>
       </Section>
       <Section title="Pemakaian AI">

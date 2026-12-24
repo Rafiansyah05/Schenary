@@ -82,7 +82,7 @@ async fn tidak_menjadwalkan_sebelum_pengaturan_awal_selesai() {
     let now = at("22T08:00");
     let created = r#"{"items":[{"action":"new","title":"Laporan","duration_min":60}]}"#;
     let answer = say(&mut tx, owner, created, now).await;
-    assert_eq!(answer.reply, "Laporan dicatat.");
+    assert_eq!(answer.reply, "Laporan udah kucatat.");
     assert!(blocks(&mut tx, owner).await.is_empty());
 
     settings::save(&mut tx, owner, &hours(300), now)
@@ -110,7 +110,7 @@ async fn kalimat_besok_sore_terjadwal_dan_deadline_baru_tidak_dobel() {
         now,
     )
     .await;
-    assert_eq!(first.reply, "Laporan dijadwalkan besok 15.00 sampai 17.00.");
+    assert_eq!(first.reply, "Laporan kujadwalin besok 15.00 sampai 17.00.");
     assert_eq!(first.tasks[0].scheduled_at, Some(at("24T15:00")));
 
     let second = say(
@@ -120,7 +120,7 @@ async fn kalimat_besok_sore_terjadwal_dan_deadline_baru_tidak_dobel() {
         now,
     )
     .await;
-    assert!(second.reply.starts_with("Laporan diperbarui"));
+    assert!(second.reply.starts_with("Laporan udah kuubah"));
     assert_eq!(
         starts(&mut tx, owner).await,
         [("Laporan".to_owned(), at("24T15:00"))]
@@ -165,7 +165,7 @@ async fn mendesak_menggeser_yang_longgar_tanpa_bertanya() {
     let answer = say(&mut tx, owner, urgent, at("23T08:00")).await;
     assert_eq!(
         answer.reply,
-        "Mendesak dijadwalkan hari ini 09.00 sampai 10.00, deadline hari ini 17.00. Digeser: Santai ke besok 09.00."
+        "Mendesak kujadwalin hari ini 09.00 sampai 10.00, deadline hari ini 17.00. Kugeser: Santai ke besok 09.00."
     );
     assert!(answer.stuck.is_empty());
     assert_eq!(
@@ -191,7 +191,7 @@ async fn tidak_muat_ditawari_pilihan_lalu_dijalankan() {
     let answer = say(&mut tx, owner, urgent, now).await;
     assert_eq!(
         answer.reply,
-        "Mendesak dicatat, tapi tidak muat sebelum deadline hari ini 17.00."
+        "Mendesak udah kucatat, tapi nggak muat sebelum deadline hari ini 17.00."
     );
     assert!(answer.tasks.is_empty());
     let stuck = &answer.stuck[0];
@@ -203,7 +203,7 @@ async fn tidak_muat_ditawari_pilihan_lalu_dijalankan() {
         .unwrap();
     assert_eq!(
         arranged.reply,
-        "Mendesak dijadwalkan hari ini 11.10 sampai 12.10. Hari itu jadi melewati batas harian."
+        "Mendesak kujadwalin hari ini 11.10 sampai 12.10. Hari itu jadi lewat batas harian."
     );
     let again = plan::arrange(&mut tx, owner, stuck.task.id, Choice::OverLimit, now).await;
     assert!(matches!(again, Err(AppError::Stale)));
@@ -225,7 +225,7 @@ async fn selesai_menutup_sesi_lalu_tugas_tanpa_memakai_ai() {
     let idle = handle(&mut tx, &ai, owner, "selesai", MsgMode::Text, now)
         .await
         .unwrap();
-    assert_eq!(idle.reply, "Tidak ada yang sedang berjalan.");
+    assert_eq!(idle.reply, "Nggak ada yang lagi jalan.");
     let first = handle(
         &mut tx,
         &ai,
@@ -236,7 +236,7 @@ async fn selesai_menutup_sesi_lalu_tugas_tanpa_memakai_ai() {
     )
     .await
     .unwrap();
-    assert_eq!(first.reply, "Sesi Skripsi selesai, lanjut besok 09.00.");
+    assert_eq!(first.reply, "Sesi Skripsi beres, lanjut besok 09.00.");
     let last = handle(
         &mut tx,
         &ai,
@@ -247,7 +247,7 @@ async fn selesai_menutup_sesi_lalu_tugas_tanpa_memakai_ai() {
     )
     .await
     .unwrap();
-    assert_eq!(last.reply, "Skripsi selesai.");
+    assert_eq!(last.reply, "Skripsi beres.");
     assert_eq!(fake.calls(), 0);
     let active = db::tasks::list(&mut tx, owner, TaskStatus::Active)
         .await
@@ -279,7 +279,7 @@ async fn kerjakan_hanya_satu_dan_tunda_paling_banyak_dua_kali() {
     let moved = plan::act(&mut tx, owner, a, BlockAction::Snooze, later)
         .await
         .unwrap();
-    assert_eq!(moved.reply, "A ditunda ke hari ini 11.20.");
+    assert_eq!(moved.reply, "A kumundurin ke hari ini 11.20.");
     plan::act(&mut tx, owner, a, BlockAction::Snooze, later)
         .await
         .unwrap();

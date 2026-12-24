@@ -9,7 +9,7 @@ use crate::domain::{
 
 pub async fn list(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<Vec<Routine>> {
     sqlx::query_as(
-        "select id, title, weekdays, start_time, duration_min, priority
+        "select id, title, weekdays, month_day, start_time, duration_min, priority
          from routines where user_id = $1
          order by start_time, title",
     )
@@ -24,13 +24,15 @@ pub async fn insert(
     input: &RoutineInput,
 ) -> sqlx::Result<Routine> {
     sqlx::query_as(
-        "insert into routines (user_id, title, weekdays, start_time, duration_min, priority)
-         values ($1, $2, $3, $4, $5, $6)
-         returning id, title, weekdays, start_time, duration_min, priority",
+        "insert into routines (user_id, title, weekdays, month_day, start_time, duration_min,
+                               priority)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         returning id, title, weekdays, month_day, start_time, duration_min, priority",
     )
     .bind(owner)
     .bind(&input.title)
     .bind(&input.weekdays)
+    .bind(input.month_day)
     .bind(input.start_time)
     .bind(input.duration_min)
     .bind(input.priority)
@@ -46,14 +48,16 @@ pub async fn update(
 ) -> sqlx::Result<Option<Routine>> {
     sqlx::query_as(
         "update routines
-         set title = $3, weekdays = $4, start_time = $5, duration_min = $6, priority = $7
+         set title = $3, weekdays = $4, month_day = $5, start_time = $6, duration_min = $7,
+             priority = $8
          where id = $1 and user_id = $2
-         returning id, title, weekdays, start_time, duration_min, priority",
+         returning id, title, weekdays, month_day, start_time, duration_min, priority",
     )
     .bind(id)
     .bind(owner)
     .bind(&input.title)
     .bind(&input.weekdays)
+    .bind(input.month_day)
     .bind(input.start_time)
     .bind(input.duration_min)
     .bind(input.priority)

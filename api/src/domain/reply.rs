@@ -9,9 +9,9 @@ use super::{
 };
 
 pub const EMPTY_SCHEDULE: &str = "Belum ada jadwal.";
-pub const NOT_UNDERSTOOD: &str = "Aku belum menangkap tugasnya. Coba tulis lagi.";
-pub const NOT_HEARD: &str = "Suaramu belum terbaca. Rekam lagi, ya.";
-pub const NOTHING_ACTIVE: &str = "Tidak ada yang sedang berjalan.";
+pub const NOT_UNDERSTOOD: &str = "Aku belum nangkep tugasnya. Coba tulis lagi, ya.";
+pub const NOT_HEARD: &str = "Suaramu belum kedengeran jelas. Rekam lagi, ya.";
+pub const NOTHING_ACTIVE: &str = "Nggak ada yang lagi jalan.";
 pub const MISSED_WITHOUT_ROOM: &str = "Terlewat dan belum dapat jadwal baru.";
 pub const ROOM_AGAIN: &str = "Sekarang sudah ada waktu kosong";
 
@@ -57,17 +57,17 @@ pub fn compose(changed: &[(Outcome, Task)], results: &Results, now: DateTime<Utc
     let mut sentences = Vec::new();
     match created.as_slice() {
         [] => {}
-        [task] => sentences.push(noted(task, "dicatat", results, now)),
+        [task] => sentences.push(noted(task, "udah kucatat", results, now)),
         tasks => sentences.extend(many(tasks, results, now)),
     }
     for (outcome, task) in changed {
         let title = &task.title;
         match outcome {
             Outcome::Created => {}
-            Outcome::Updated => sentences.push(noted(task, "diperbarui", results, now)),
-            Outcome::Duplicate => sentences.push(format!("{title} sudah ada di daftar.")),
-            Outcome::Done => sentences.push(format!("{title} selesai.")),
-            Outcome::Cancelled => sentences.push(format!("{title} dibatalkan.")),
+            Outcome::Updated => sentences.push(noted(task, "udah kuubah", results, now)),
+            Outcome::Duplicate => sentences.push(format!("{title} udah ada di daftar.")),
+            Outcome::Done => sentences.push(format!("{title} beres.")),
+            Outcome::Cancelled => sentences.push(format!("{title} kubatalin.")),
         }
     }
     if sentences.is_empty() {
@@ -85,13 +85,13 @@ pub fn problem(problem: &Problem, task: &Task, now: DateTime<Utc>) -> String {
         .unwrap_or_default();
     match (problem, task.due_at) {
         (Problem::Deadline, Some(due)) => {
-            format!("tidak muat sebelum deadline {}", moment(due, now))
+            format!("nggak muat sebelum deadline {}", moment(due, now))
         }
         (Problem::Deadline | Problem::NoRoom, _) => {
             format!("belum ada waktu kosong yang cukup{day}")
         }
-        (Problem::Past, _) => format!("jam mulainya sudah lewat{day}"),
-        (Problem::Conflict { with, .. }, _) => format!("jamnya bentrok dengan {with}{day}"),
+        (Problem::Past, _) => format!("jam mulainya udah lewat{day}"),
+        (Problem::Conflict { with, .. }, _) => format!("jamnya bentrok sama {with}{day}"),
     }
 }
 
@@ -113,7 +113,7 @@ pub fn shifted(tasks: &[(String, DateTime<Utc>)], now: DateTime<Utc>) -> Option<
         .iter()
         .map(|(title, starts_at)| format!("{title} ke {}", moment(*starts_at, now)))
         .collect();
-    (!tasks.is_empty()).then(|| format!("Digeser: {}.", join(moved)))
+    (!tasks.is_empty()).then(|| format!("Kugeser: {}.", join(moved)))
 }
 
 pub fn routine_saved(
@@ -124,14 +124,14 @@ pub fn routine_saved(
     now: DateTime<Utc>,
 ) -> String {
     let verb = match note {
-        RoutineNote::Updated(_) => "diperbarui",
+        RoutineNote::Updated(_) => "udah kuubah",
         _ => "jadi rutinitas",
     };
     let ends = routine.start_time + Duration::minutes(i64::from(routine.duration_min));
     let mut text = format!(
         "{} {verb}: {} {} sampai {}",
         routine.title,
-        weekly(&routine.weekdays),
+        repeats(routine),
         routine.start_time.format("%H.%M"),
         ends.format("%H.%M")
     );
@@ -150,18 +150,18 @@ pub fn routine_saved(
 }
 
 pub fn routine_stopped(title: &str) -> String {
-    format!("Rutinitas {title} dihentikan.")
+    format!("Rutinitas {title} udah kustop.")
 }
 
 pub fn block_done(title: &str, next: Option<DateTime<Utc>>, now: DateTime<Utc>) -> String {
     match next {
-        Some(next) => format!("Sesi {title} selesai, lanjut {}.", moment(next, now)),
-        None => format!("{title} selesai."),
+        Some(next) => format!("Sesi {title} beres, lanjut {}.", moment(next, now)),
+        None => format!("{title} beres."),
     }
 }
 
 pub fn postponed(title: &str, starts_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    format!("{title} ditunda ke {}.", moment(starts_at, now))
+    format!("{title} kumundurin ke {}.", moment(starts_at, now))
 }
 
 pub fn reminder(starts_at: DateTime<Utc>, ends_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
@@ -206,15 +206,19 @@ pub fn capitalize(text: &str) -> String {
     })
 }
 
-fn weekly(weekdays: &[i16]) -> String {
-    if weekdays.len() == 7 {
-        return "setiap hari".to_owned();
+fn repeats(routine: &Routine) -> String {
+    if let Some(day) = routine.month_day {
+        return format!("tiap tanggal {day} jam");
     }
-    let names = weekdays
+    if routine.weekdays.len() == 7 {
+        return "tiap hari".to_owned();
+    }
+    let names = routine
+        .weekdays
         .iter()
         .map(|weekday| weekday_name(*weekday).to_owned())
         .collect();
-    format!("setiap {}", join(names))
+    format!("tiap {}", join(names))
 }
 
 fn noted(task: &Task, verb: &str, results: &Results, now: DateTime<Utc>) -> String {
@@ -248,7 +252,7 @@ fn many(tasks: &[&Task], results: &Results, now: DateTime<Utc>) -> Vec<String> {
         }
     }
     let mut sentences = Vec::new();
-    for (titles, verb) in [(placed, "dijadwalkan"), (noted_only, "dicatat")] {
+    for (titles, verb) in [(placed, "kujadwalin"), (noted_only, "kucatat")] {
         if !titles.is_empty() {
             sentences.push(format!("{} tugas {verb}: {}.", titles.len(), join(titles)));
         }
@@ -262,20 +266,20 @@ fn many(tasks: &[&Task], results: &Results, now: DateTime<Utc>) -> Vec<String> {
 fn scheduled(placement: &Placement, now: DateTime<Utc>) -> String {
     match placement.spans.as_slice() {
         [Span { starts_at, ends_at }] => {
-            format!("dijadwalkan {}", range(*starts_at, *ends_at, now))
+            format!("kujadwalin {}", range(*starts_at, *ends_at, now))
         }
         [first, ..] => format!(
-            "dibagi {} sesi, mulai {}",
+            "kubagi jadi {} sesi, mulai {}",
             placement.spans.len(),
             moment(first.starts_at, now)
         ),
-        [] => "dicatat".to_owned(),
+        [] => "udah kucatat".to_owned(),
     }
 }
 
 fn limit_note(placement: &Placement) -> &'static str {
     if placement.over_limit {
-        " Hari itu jadi melewati batas harian."
+        " Hari itu jadi lewat batas harian."
     } else {
         ""
     }
@@ -345,7 +349,7 @@ mod tests {
         )];
         assert_eq!(
             compose(&results, &Results::new(), now()),
-            "Laporan dicatat, deadline besok 23.59."
+            "Laporan udah kucatat, deadline besok 23.59."
         );
     }
 
@@ -359,7 +363,7 @@ mod tests {
         ];
         assert_eq!(
             compose(&results, &Results::new(), now()),
-            "3 tugas dicatat: A, B, dan C. D selesai."
+            "3 tugas kucatat: A, B, dan C. D beres."
         );
     }
 
@@ -388,7 +392,7 @@ mod tests {
         let results = Results::from([(Uuid::nil(), Ok(placed))]);
         assert_eq!(
             compose(&changed, &results, now()),
-            "Laporan dijadwalkan besok 15.00 sampai 17.00, deadline Jumat, 25 Des 23.59."
+            "Laporan kujadwalin besok 15.00 sampai 17.00, deadline Jumat, 25 Des 23.59."
         );
     }
 
@@ -400,7 +404,7 @@ mod tests {
         let results = Results::from([(Uuid::nil(), Ok(placed))]);
         assert_eq!(
             compose(&changed, &results, now()),
-            "Skripsi dibagi 2 sesi, mulai besok 09.00. Hari itu jadi melewati batas harian."
+            "Skripsi kubagi jadi 2 sesi, mulai besok 09.00. Hari itu jadi lewat batas harian."
         );
     }
 
@@ -413,7 +417,7 @@ mod tests {
         let results = Results::from([(Uuid::nil(), Err(Problem::Deadline))]);
         assert_eq!(
             compose(&changed, &results, now()),
-            "Laporan dicatat, tapi tidak muat sebelum deadline hari ini 17.00."
+            "Laporan udah kucatat, tapi nggak muat sebelum deadline hari ini 17.00."
         );
     }
 }

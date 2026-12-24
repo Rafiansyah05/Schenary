@@ -6,4 +6,5 @@ pub mod reply;
 pub mod routine;
 pub mod scheduler;
 pub mod settings;
+pub mod spoken;
 pub mod time;

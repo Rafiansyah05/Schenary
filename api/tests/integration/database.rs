@@ -72,7 +72,7 @@ async fn tugas_baru_lalu_deadline_diperbarui_tanpa_dobel() {
     )
     .await
     .unwrap();
-    assert_eq!(first.reply, "Laporan dicatat, mulai besok 15.00.");
+    assert_eq!(first.reply, "Laporan udah kucatat, mulai besok 15.00.");
     assert_eq!(first.tasks[0].duration_min, 120);
 
     let second = handle(
@@ -179,7 +179,7 @@ async fn pertanyaan_yang_macet_dibuang_dan_pesan_tetap_terbaca() {
         let answer = handle(&mut tx, &ai, owner, "baca buku", MsgMode::Text, now())
             .await
             .unwrap();
-        assert_eq!(answer.reply, "Baca dicatat.");
+        assert_eq!(answer.reply, "Baca udah kucatat.");
         assert_eq!(fake.calls(), calls);
     }
     let prompt = fake.requests.lock().unwrap()[4]["messages"][1]["content"]
@@ -200,7 +200,7 @@ async fn jawaban_ai_rusak_diulang_sekali_dan_tetap_dicatat() {
     let answer = handle(&mut tx, &ai, owner, "baca buku", MsgMode::Text, now())
         .await
         .unwrap();
-    assert_eq!(answer.reply, "Baca dicatat.");
+    assert_eq!(answer.reply, "Baca udah kucatat.");
     assert_eq!(count(&mut tx, owner).await, before + 2);
 
     let (fake, broken) = FakeAi::start(&[]).await;

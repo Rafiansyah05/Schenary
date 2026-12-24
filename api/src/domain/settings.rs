@@ -23,6 +23,8 @@ impl Default for Quiet {
     }
 }
 
+pub const VOICE_NAME: &str = "id-ID-Gadis:DragonHDLatestNeural";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Voice {
@@ -33,8 +35,8 @@ pub struct Voice {
 impl Default for Voice {
     fn default() -> Self {
         Self {
-            rate: 40,
-            pitch: 50,
+            rate: -10,
+            pitch: 0,
         }
     }
 }

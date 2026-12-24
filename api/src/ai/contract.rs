@@ -12,6 +12,7 @@ use crate::domain::{
 };
 
 const MAX_ITEMS: usize = 20;
+const MONTHLY_START: NaiveTime = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
 
 #[derive(Debug, Error, PartialEq)]
 pub enum ContractError {
@@ -68,6 +69,7 @@ pub struct RoutineItem {
     pub routine_id: Option<usize>,
     pub title: Option<String>,
     pub weekdays: Option<Vec<i16>>,
+    pub month_day: Option<i16>,
     pub start_time: Option<NaiveTime>,
     pub duration_min: Option<i32>,
     pub priority: Option<i16>,
@@ -217,8 +219,12 @@ fn routine_change(
             None,
             RoutineInput {
                 title: title.ok_or(ContractError::Title)?,
-                weekdays: item.weekdays.clone().ok_or(ContractError::Routine)?,
-                start_time: item.start_time.ok_or(ContractError::Routine)?,
+                weekdays: item.weekdays.clone().unwrap_or_default(),
+                month_day: item.month_day,
+                start_time: item
+                    .start_time
+                    .or(item.month_day.map(|_| MONTHLY_START))
+                    .ok_or(ContractError::Routine)?,
                 duration_min: item.duration_min.unwrap_or(DEFAULT_MINUTES),
                 priority: item.priority.unwrap_or(DEFAULT_PRIORITY),
             },
@@ -228,6 +234,7 @@ fn routine_change(
             let patch = RoutinePatch {
                 title,
                 weekdays: item.weekdays.clone(),
+                month_day: item.month_day,
                 start_time: item.start_time,
                 duration_min: item.duration_min,
                 priority: item.priority,
@@ -331,6 +338,7 @@ mod tests {
             id: Uuid::from_u128(7),
             title: "Olahraga".to_owned(),
             weekdays: vec![1, 3],
+            month_day: None,
             start_time: "06:00".parse().unwrap(),
             duration_min: 30,
             priority: 2,
@@ -351,11 +359,27 @@ mod tests {
     }
 
     #[test]
+    fn rutinitas_bulanan_tanpa_jam_mulai_pukul_sembilan() {
+        for item in [
+            r#"{"action":"new","title":"Bayar Claude","month_day":25}"#,
+            r#"{"action":"new","title":"Bayar Claude","month_day":25,"weekdays":[],"start_time":null}"#,
+        ] {
+            let result = habit(item).unwrap();
+            let [RoutineChange::Save(None, input)] = result.as_slice() else {
+                panic!("harus rutinitas baru");
+            };
+            assert_eq!(input.month_day, Some(25));
+            assert_eq!(input.start_time, MONTHLY_START);
+        }
+    }
+
+    #[test]
     fn rutinitas_tanpa_jam_atau_hari_ditolak() {
         for item in [
             r#"{"action":"new","title":"A","weekdays":[1]}"#,
             r#"{"action":"new","title":"A","start_time":"06:00"}"#,
             r#"{"action":"new","title":"A","weekdays":[9],"start_time":"06:00"}"#,
+            r#"{"action":"new","title":"A","month_day":32}"#,
         ] {
             assert_eq!(habit(item), Err(ContractError::Routine));
         }

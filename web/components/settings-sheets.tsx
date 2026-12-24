@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentProps, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { type BusyGroup, rangeProblem, toRange, toWeek, toWindows, weekProblem } from "@/lib/hours";
 import { percent } from "@/lib/time";
 import type { Quiet, Voice, WorkWindow } from "@/lib/types";
@@ -12,7 +12,7 @@ import { LimitSlider } from "./limit-slider";
 import { SheetForm } from "./sheet-form";
 import { Slider } from "./slider";
 
-const SAMPLE = "Laporan dijadwalkan besok pukul tiga sore.";
+const SAMPLE = "Oke, laporannya kujadwalin besok jam 3 sore ya.";
 const NEW_BUSY: BusyGroup = { label: "", days: [], start: "08:00", end: "10:00" };
 
 type HoursProps = {
@@ -80,20 +80,22 @@ export function VoiceSheet({ voice: initial, onSave, onClose }: VoiceProps) {
 
   return (
     <SheetForm title="Suara balasan" save={() => onSave(voice)} onClose={onClose}>
-      <VoiceSlider
-        label="Kecepatan"
-        value={voice.rate}
-        max={100}
-        ends={["Lambat", "Cepat"]}
-        onChange={(rate) => setVoice({ ...voice, rate })}
-      />
-      <VoiceSlider
-        label="Nada"
-        value={voice.pitch}
-        max={50}
-        ends={["Rendah", "Tinggi"]}
-        onChange={(pitch) => setVoice({ ...voice, pitch })}
-      />
+      <div>
+        <p className="flex items-baseline justify-between">
+          <span className="text-[13px] text-ink-2">Kecepatan</span>
+          <output className="tabular text-base font-medium">{percent(voice.rate)}</output>
+        </p>
+        <Slider
+          label="Kecepatan"
+          value={voice.rate}
+          shown={percent(voice.rate)}
+          min={-50}
+          max={100}
+          step={5}
+          ends={["Lambat", "Cepat"]}
+          onChange={(rate) => setVoice({ ...voice, rate })}
+        />
+      </div>
       <button
         type="button"
         className="secondary self-start px-5"
@@ -105,20 +107,6 @@ export function VoiceSheet({ voice: initial, onSave, onClose }: VoiceProps) {
         Coba suara
       </button>
     </SheetForm>
-  );
-}
-
-type VoiceSliderProps = Pick<ComponentProps<typeof Slider>, "label" | "value" | "max" | "ends" | "onChange">;
-
-function VoiceSlider(props: VoiceSliderProps) {
-  return (
-    <div>
-      <p className="flex items-baseline justify-between">
-        <span className="text-[13px] text-ink-2">{props.label}</span>
-        <output className="tabular text-base font-medium">{percent(props.value)}</output>
-      </p>
-      <Slider {...props} shown={percent(props.value)} min={-50} step={5} />
-    </div>
   );
 }
 

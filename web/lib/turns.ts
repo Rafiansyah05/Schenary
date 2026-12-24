@@ -86,7 +86,7 @@ export function useTurns() {
 
   function cancelTask(turn: Turn, answer: Answer, task: Task) {
     const tasks = answer.tasks.filter(({ id }) => id !== task.id);
-    update(turn.id, { answer: { ...answer, tasks, reply: `${task.title} dibatalkan.` } });
+    update(turn.id, { answer: { ...answer, tasks, reply: `${task.title} kubatalin.` } });
     void setTaskStatus(task.id, "cancelled");
   }
 

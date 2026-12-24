@@ -7,7 +7,12 @@ use axum::{
 use serde::Deserialize;
 
 use super::messages::written;
-use crate::{db, domain::settings::Voice, error::AppError, state::AppState};
+use crate::{
+    db,
+    domain::{settings::Voice, spoken::spoken},
+    error::AppError,
+    state::AppState,
+};
 
 #[derive(Deserialize)]
 pub struct SpeakInput {
@@ -27,6 +32,6 @@ pub async fn speak(
     drop(conn);
     let voice = input.voice.unwrap_or(saved);
     voice.check().map_err(AppError::Invalid)?;
-    let audio = state.speech.speak(text, &name, voice).await?;
+    let audio = state.speech.speak(&spoken(text), &name, voice).await?;
     Ok(([(header::CONTENT_TYPE, "audio/mpeg")], audio))
 }
