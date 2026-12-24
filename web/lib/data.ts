@@ -2,7 +2,7 @@ import { api, messageOf } from "./api";
 import { closeNotices } from "./device";
 import { notify } from "./notice";
 import { type Resource, createResource, refreshVisible } from "./resource";
-import { addDays } from "./time";
+import { addDays, dayOf } from "./time";
 import type { Answer, Block, BlockAction, Choice, SettingsInput, Task, TaskPatch, TaskStatus } from "./types";
 
 export const lists = {
@@ -23,6 +23,10 @@ export function weekData(monday: string) {
   const created = createResource(() => api.schedule(monday, addDays(monday, 6)));
   weeks.set(monday, created);
   return created;
+}
+
+export function blocksOn(blocks: Block[], day: string) {
+  return blocks.filter((block) => dayOf(block.starts_at) === day);
 }
 
 async function settle(action: Promise<Answer>) {

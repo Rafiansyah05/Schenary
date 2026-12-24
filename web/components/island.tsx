@@ -8,19 +8,25 @@ import { listenForChanges } from "@/lib/events";
 import { useNotice } from "@/lib/notice";
 import { isRecording } from "@/lib/recorder";
 import { refreshVisible, useResource } from "@/lib/resource";
-import { dayOf, isPast, moment, timeOf, timeRange, today } from "@/lib/time";
+import { addDays, dayOf, isPast, moment, timeOf, timeRange, today } from "@/lib/time";
 import { type Turn, isWaiting, useTurns } from "@/lib/turns";
 import type { Block } from "@/lib/types";
 import { stopSpeaking, unlockVoice } from "@/lib/voice";
+import { Agenda } from "./agenda";
 import { BlockActions } from "./block-actions";
 import { Composer } from "./composer";
-import { ChevronIcon, CloseIcon, LateIcon, MicIcon } from "./icons";
+import { ChevronIcon, CloseIcon, LateIcon, MicIcon, ScheduleIcon } from "./icons";
 import { Login } from "./login";
 import { StuckChoices } from "./stuck-card";
 
 const EVERY_MINUTE = 60_000;
 const READ_FOR_MS = 10_000;
 const SIDE = "flex h-full w-11 shrink-0 items-center justify-center -outline-offset-2 hover:bg-surface-2 active:opacity-70";
+
+const DAYS = [
+  { label: "Hari ini", ahead: 0 },
+  { label: "Besok", ahead: 1 },
+];
 
 type Tuck = { tucked: boolean; onTuck: (tucked: boolean) => void };
 
@@ -116,6 +122,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
   const { data, error } = useResource(todayData, EVERY_MINUTE);
   const { turns, sendText, sendVoice, clear, retry, arrange } = useTurns();
   const [open, setOpen] = useState<"text" | "voice" | null>(null);
+  const [ahead, setAhead] = useState<number | null>(null);
   const panel = useRef<HTMLElement>(null);
   const block = data && (data.current ?? data.late[0] ?? data.next[0]);
   const late = block?.status === "planned" && isPast(block.ends_at);
@@ -125,6 +132,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
 
   const close = useCallback(() => {
     setOpen(null);
+    setAhead(null);
     clear();
   }, [clear]);
   useEscape(close);
@@ -155,13 +163,18 @@ function Schedule({ tucked, onTuck }: Tuck) {
   if (open) {
     const answered = turn && !waiting;
     const reply = turn?.answer?.stuck.length ? "choices" : "answer";
+    const resting = ahead !== null ? "agenda" : block ? "open" : "compose";
     return (
-      <Frame shape={answered ? reply : block ? "open" : "compose"} late={late}>
+      <Frame shape={answered ? reply : resting} late={late}>
         <section ref={panel} aria-label="Schenary" className="flex h-full flex-col justify-between gap-2.5 p-3">
           {answered ? (
             <Reply turn={turn} onRetry={retry} onArrange={arrange} onClose={close} />
           ) : (
-            block && <Current block={block} late={late} onFinish={close} />
+            <>
+              {block && <Current block={block} late={late} onFinish={close} />}
+              <DayPicker ahead={ahead} onPick={setAhead} />
+              {ahead !== null && <Agenda day={addDays(today(), ahead)} />}
+            </>
           )}
           <Composer
             label={turn?.answer?.asking ? "Jawab" : "Tulis tugas"}
@@ -213,6 +226,41 @@ function Current({ block, late, onFinish }: { block: Block; late?: boolean; onFi
         </p>
       </div>
       <BlockActions key={block.id} block={block} compact onFinish={onFinish} />
+    </div>
+  );
+}
+
+type DayPickerProps = { ahead: number | null; onPick: (ahead: number | null) => void };
+
+function DayPicker({ ahead, onPick }: DayPickerProps) {
+  const shown = ahead !== null;
+
+  return (
+    <div className="flex items-center justify-between">
+      <button
+        type="button"
+        className="quiet gap-2 px-1.5"
+        aria-expanded={shown}
+        onClick={() => onPick(shown ? null : 0)}
+      >
+        <ScheduleIcon />
+        {shown ? "Tutup jadwal" : "Lihat jadwal"}
+      </button>
+      {shown && (
+        <div role="group" aria-label="Pilih hari" className="flex gap-1">
+          {DAYS.map((day) => (
+            <button
+              key={day.label}
+              type="button"
+              className="quiet aria-pressed:bg-surface-2 aria-pressed:text-ink"
+              aria-pressed={day.ahead === ahead}
+              onClick={() => onPick(day.ahead)}
+            >
+              {day.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

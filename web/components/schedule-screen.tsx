@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { weekData } from "@/lib/data";
+import { blocksOn, weekData } from "@/lib/data";
 import { WEEKDAYS } from "@/lib/hours";
 import { useResource } from "@/lib/resource";
 import { addDays, dayOf, longDay, mondayOf, timeOf, timeRange, today, weekRange } from "@/lib/time";
 import type { Block } from "@/lib/types";
+import { BlockState, isMissed } from "./block-state";
 import { Failure, Skeleton } from "./feedback";
-import { BackIcon, DoneIcon, LateIcon } from "./icons";
+import { BackIcon } from "./icons";
 import { useOverlays } from "./overlays";
 import { Screen } from "./screen";
 
@@ -20,7 +21,7 @@ export function ScheduleScreen() {
   const monday = mondayOf(day);
   const week = weekData(monday);
   const { data, error } = useResource(week);
-  const blocks = data?.filter((block) => dayOf(block.starts_at) === day);
+  const blocks = data && blocksOn(data, day);
 
   return (
     <Screen title="Jadwal">
@@ -94,26 +95,14 @@ function TimelineBlock({ block }: { block: Block }) {
   const { openBlock } = useOverlays();
   const minutes = (Date.parse(block.ends_at) - Date.parse(block.starts_at)) / 60_000;
   const minHeight = Math.min(LONGEST, Math.max(SHORTEST, minutes * PIXELS_PER_MINUTE));
-  const missed = block.late || block.status === "missed";
+  const missed = isMissed(block);
   const shape = "min-w-0 flex-1 rounded-card border bg-surface px-4 py-3 text-left";
   const content = (
     <>
       <span className="block text-base font-medium break-words">{block.title}</span>
       <span className="tabular flex flex-wrap items-center gap-x-3 text-[13px]">
         <span className="text-ink-2">{timeRange(block.starts_at, block.ends_at)}</span>
-        {missed && (
-          <span className="flex items-center gap-1 text-warning">
-            <LateIcon />
-            Terlewat
-          </span>
-        )}
-        {block.status === "in_progress" && <span className="text-green-light">Sedang dikerjakan</span>}
-        {block.status === "done" && (
-          <span className="flex items-center gap-1 text-green">
-            <DoneIcon />
-            Selesai
-          </span>
-        )}
+        <BlockState block={block} />
       </span>
     </>
   );

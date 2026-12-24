@@ -1,7 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Reminder } from "./types";
 
-export type Shape = "tucked" | "idle" | "compose" | "open" | "answer" | "choices" | "login";
+export type Shape = "tucked" | "idle" | "compose" | "open" | "agenda" | "answer" | "choices" | "login";
 
 export function setShape(shape: Shape) {
   if (isTauri()) void invoke("shape", { shape });

@@ -54,4 +54,5 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Ikon buatan sendiri menggantikan Lucide.
 - Tanpa Docker untuk pengembangan lokal.
 - Pulau lebih besar dari Design.md bagian 10 dan punya bentuk terlipat. Ukurannya ada di `Shape::size` di `desktop/src/main.rs`.
+- Pulau punya daftar jadwal hari ini dan besok (`web/components/agenda.tsx`), tidak ada di PRD.
 - Web Push ditulis sendiri di `api/src/push.rs`, bukan crate `web-push`.
