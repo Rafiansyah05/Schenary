@@ -6,7 +6,7 @@ Yang dibutuhkan:
 
 - Akun Vercel.
 - Akun dan project di Coolify teman (`https://deploy.hafizfajar.com`).
-- Satu alamat untuk API dari pemilik server, misalnya `schenary-api.contoh.com`.
+- Alamat API `schenary-api.docsly.space`, sudah ditambahkan di Cloudflare pada tunnel `debian13-server`.
 - Jenis prosesor server (`uname -m`). Image yang dibuat sekarang hanya untuk `x86_64`.
 
 ## 1. Web di Vercel
@@ -18,7 +18,7 @@ Yang dibutuhkan:
 
 | Nama | Isi |
 |---|---|
-| `NEXT_PUBLIC_API_URL` | `https://schenary-api.contoh.com`, tanpa garis miring di akhir |
+| `NEXT_PUBLIC_API_URL` | `https://schenary-api.docsly.space`, tanpa garis miring di akhir |
 | `NEXT_PUBLIC_SUPABASE_URL` | sama dengan `web/.env.local` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | sama dengan `web/.env.local` |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | sama dengan `VAPID_PUBLIC_KEY` di `api/.env` |
@@ -42,7 +42,7 @@ Setelah build pertama, pastikan package itu publik: GitHub > profil > **Packages
 1. Buka project, tekan **+ New**, pilih **Docker Image**.
 2. Isi image `ghcr.io/rafiansyah05/schenary-api` dengan tag `latest`.
 3. Isi **Ports Exposes** dengan `8080`.
-4. Di **Domains**, tambahkan alamat API dengan `https`.
+4. Di **Domains**, isi `http://schenary-api.docsly.space`. Pakai `http`, karena HTTPS sudah ditangani Cloudflare dan tunnel meneruskan ke `http://localhost:80`. Kalau diisi `https`, halaman bisa terus dialihkan tanpa henti.
 5. Di **Custom Docker Options**, isi:
 
 ```text
@@ -67,7 +67,7 @@ Isi semua nama yang ada di `api/.env`, dengan ketentuan:
 Tekan **Deploy**. Log harus berisi `server siap`. Tes dari laptop:
 
 ```bash
-curl -i https://schenary-api.contoh.com/v1/tasks
+curl -i https://schenary-api.docsly.space/v1/tasks
 ```
 
 Balasan `401` berarti API tersambung dan menolak orang yang belum login.
