@@ -12,7 +12,18 @@ export type Task = {
   miss_count: number;
   completed_at: string | null;
   scheduled_at: string | null;
+  routine_id: string | null;
 };
+
+export type RoutineInput = {
+  title: string;
+  weekdays: number[];
+  start_time: string;
+  duration_min: number;
+  priority: number;
+};
+
+export type Routine = RoutineInput & { id: string };
 
 export type TaskPatch = Partial<
   Pick<Task, "title" | "due_at" | "fixed_start" | "duration_min" | "priority" | "status">
@@ -37,6 +48,7 @@ export type Answer = {
   asking: boolean;
   tasks: Task[];
   created: string[];
+  created_routines: string[];
   stuck: Stuck[];
 };
 

@@ -3,12 +3,13 @@ import { closeNotices } from "./device";
 import { notify } from "./notice";
 import { type Resource, createResource, refreshVisible } from "./resource";
 import { addDays, dayOf } from "./time";
-import type { Answer, Block, BlockAction, Choice, SettingsInput, Task, TaskPatch, TaskStatus } from "./types";
+import type { Answer, Block, BlockAction, Choice, RoutineInput, SettingsInput, Task, TaskPatch, TaskStatus } from "./types";
 
 export const lists = {
   active: createResource(() => api.tasks("active"), "tasks"),
   done: createResource(() => api.tasks("done")),
 };
+export const routinesData = createResource(api.routines, "routines");
 export const todayData = createResource(api.today, "today");
 export const settingsData = createResource(api.settings, "settings.3");
 export const usageData = createResource(api.usage, "usage");
@@ -69,6 +70,14 @@ export function deleteTask(id: string) {
 
 export function saveTask(id: string, patch: TaskPatch) {
   return settle(api.updateTask(id, patch));
+}
+
+export function saveRoutine(id: string | undefined, routine: RoutineInput) {
+  return settle(id ? api.updateRoutine(id, routine) : api.createRoutine(routine));
+}
+
+export function deleteRoutine(id: string) {
+  return api.deleteRoutine(id).then(refreshVisible);
 }
 
 export function arrangeTask(id: string, choice: Choice) {

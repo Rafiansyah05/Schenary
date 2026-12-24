@@ -11,7 +11,7 @@ export type Turn = {
   audio?: Blob;
   answer?: Answer;
   error?: string;
-  replaces?: string[];
+  replaces?: Pick<Answer, "created" | "created_routines">;
 };
 
 type Words = Pick<Turn, "text" | "audio" | "replaces">;
@@ -39,7 +39,10 @@ export function useTurns() {
     async (id: number, words: Words) => {
       try {
         if (words.replaces) {
-          await Promise.all(words.replaces.map(api.deleteTask));
+          await Promise.all([
+            ...words.replaces.created.map(api.deleteTask),
+            ...words.replaces.created_routines.map(api.deleteRoutine),
+          ]);
           update(id, { replaces: undefined });
         }
         const result = await ask(words);
@@ -76,7 +79,7 @@ export function useTurns() {
   }
 
   function correct(turn: Turn, text: string) {
-    const words = { text, audio: turn.audio, replaces: turn.answer?.created ?? turn.replaces };
+    const words = { text, audio: turn.audio, replaces: turn.answer ?? turn.replaces };
     update(turn.id, { ...words, answer: undefined, error: undefined });
     void deliver(turn.id, words);
   }

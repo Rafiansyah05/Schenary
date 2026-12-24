@@ -1,7 +1,6 @@
 "use client";
 
-import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
-import { messageOf } from "@/lib/api";
+import { type ComponentProps, useEffect, useState } from "react";
 import { type BusyGroup, rangeProblem, toRange, toWeek, toWindows, weekProblem } from "@/lib/hours";
 import { percent } from "@/lib/time";
 import type { Quiet, Voice, WorkWindow } from "@/lib/types";
@@ -10,75 +9,11 @@ import { Check } from "./check";
 import { DayChips } from "./day-chips";
 import { HoursEditor, RangeFields } from "./hours-editor";
 import { LimitSlider } from "./limit-slider";
-import { Sheet } from "./sheet";
+import { SheetForm } from "./sheet-form";
 import { Slider } from "./slider";
 
 const SAMPLE = "Laporan dijadwalkan besok pukul tiga sore.";
 const NEW_BUSY: BusyGroup = { label: "", days: [], start: "08:00", end: "10:00" };
-
-type FormProps = {
-  title: string;
-  check?: () => string | null;
-  save: () => Promise<void>;
-  remove?: () => Promise<void>;
-  onClose: () => void;
-  children: ReactNode;
-};
-
-function SheetForm({ title, check, save, remove, onClose, children }: FormProps) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function run(action: () => Promise<void>) {
-    setSaving(true);
-    setError(null);
-    try {
-      await action();
-      onClose();
-    } catch (cause) {
-      setError(messageOf(cause));
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Sheet title={title} onClose={onClose}>
-      <form
-        className="flex flex-col gap-5 overflow-y-auto px-5 pt-3 pb-[max(20px,env(safe-area-inset-bottom))]"
-        onClick={() => setError(null)}
-        onChange={() => setError(null)}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const problem = check?.() ?? null;
-          setError(problem);
-          if (!problem) void run(save);
-        }}
-      >
-        {children}
-        {error && (
-          <p role="alert" className="text-danger">
-            {error}
-          </p>
-        )}
-        <div className="flex items-center justify-end gap-3">
-          {remove && (
-            <button
-              type="button"
-              className="quiet mr-auto -ml-3 text-danger hover:text-danger"
-              disabled={saving}
-              onClick={() => void run(remove)}
-            >
-              Hapus
-            </button>
-          )}
-          <button type="submit" className="primary px-6" disabled={saving}>
-            {saving ? "Menyimpan" : "Simpan"}
-          </button>
-        </div>
-      </form>
-    </Sheet>
-  );
-}
 
 type HoursProps = {
   windows: WorkWindow[];

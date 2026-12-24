@@ -10,6 +10,7 @@ export function TaskMeta({ task }: { task: Task }) {
       {task.scheduled_at ? <span>{moment(task.scheduled_at)}</span> : <Warning text="Belum terjadwal" />}
       <span>{duration(task.duration_min)}</span>
       {task.due_at &&
+        !task.routine_id &&
         (overdue ? (
           <Warning text={`Lewat deadline ${momentInline(task.due_at)}`} />
         ) : (

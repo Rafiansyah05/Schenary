@@ -19,6 +19,7 @@ export function TaskEditor({ task, onClose }: Props) {
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const routine = task.routine_id !== null;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,7 +29,7 @@ export function TaskEditor({ task, onClose }: Props) {
     try {
       await saveTask(task.id, {
         title: String(form.get("title")),
-        due_at: fromInput(String(form.get("due"))),
+        ...(!routine && { due_at: fromInput(String(form.get("due"))) }),
         fixed_start: fromInput(String(form.get("start"))),
         duration_min: Number(form.get("duration")),
         priority: Number(form.get("priority")),
@@ -55,15 +56,20 @@ export function TaskEditor({ task, onClose }: Props) {
         onSubmit={onSubmit}
         className="flex flex-col gap-4 overflow-y-auto px-5 pt-3 pb-[max(20px,env(safe-area-inset-bottom))]"
       >
+        {routine && (
+          <p className="text-ink-2">Perubahan ini hanya untuk satu hari. Untuk semua hari, buka Tugas lalu Rutinitas.</p>
+        )}
         <label className="flex flex-col gap-1.5 text-[13px] text-ink-2">
           Judul
           <input name="title" className="field" defaultValue={task.title} maxLength={200} required />
         </label>
         <div className="grid gap-4 min-[480px]:grid-cols-2">
-          <label className="flex min-w-0 flex-col gap-1.5 text-[13px] text-ink-2">
-            Deadline (opsional)
-            <input name="due" type="datetime-local" className="field tabular" defaultValue={toInput(task.due_at)} />
-          </label>
+          {!routine && (
+            <label className="flex min-w-0 flex-col gap-1.5 text-[13px] text-ink-2">
+              Deadline (opsional)
+              <input name="due" type="datetime-local" className="field tabular" defaultValue={toInput(task.due_at)} />
+            </label>
+          )}
           <label className="flex min-w-0 flex-col gap-1.5 text-[13px] text-ink-2">
             Jam mulai (opsional)
             <input
@@ -114,7 +120,7 @@ export function TaskEditor({ task, onClose }: Props) {
         )}
         <div className="flex items-center justify-between gap-3 pt-1">
           <button type="button" className="quiet -ml-3 text-danger hover:text-danger" onClick={onDelete}>
-            {confirming ? "Yakin hapus?" : "Hapus"}
+            {confirming ? (routine ? "Yakin lewati?" : "Yakin hapus?") : routine ? "Lewati sekali" : "Hapus"}
           </button>
           <button type="submit" className="primary px-6" disabled={saving}>
             {saving ? "Menyimpan" : "Simpan"}
