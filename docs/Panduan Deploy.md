@@ -98,7 +98,15 @@ Pulau mengirim notifikasinya sendiri. Kalau **Aktif di perangkat ini** juga dice
 
 ## Memperbarui
 
-Setelah push, tunggu build API di tab **Actions** GitHub selesai, lalu tekan **Redeploy** di Coolify. Web diperbarui Vercel setiap ada push ke GitHub.
+Setiap push ke `main` memasang keduanya sendiri. Web dibuat ulang oleh Vercel. API dites dan dibuat oleh GitHub Actions, lalu GitHub meminta Coolify memasangnya. API hanya dipasang ulang kalau isi folder `api` atau workflow-nya berubah.
+
+Persiapan sekali saja:
+
+1. Di Coolify, buka **Keys & Tokens**, **API Tokens**, lalu buat token dengan izin **deploy** saja. Kalau tersedia, batasi aksesnya ke schenary-api. Token hanya tampil sekali.
+2. Buka aplikasi schenary-api, **Webhooks**, lalu salin **Deploy Webhook**.
+3. Di repo GitHub, buka **Settings**, **Secrets and variables**, **Actions**, lalu buat dua secret: `COOLIFY_TOKEN` dan `COOLIFY_WEBHOOK`.
+
+Kalau langkah `deploy` di tab **Actions** gagal, tekan **Redeploy** di Coolify. Perubahan skema database tetap dijalankan sendiri sebelum push.
 
 ## Kalau bermasalah
 
