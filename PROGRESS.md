@@ -54,6 +54,8 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 - Tes: 11 langkah di aplikasi Windows yang berjalan (ukuran, posisi, login, tombol, notifikasi, izin, satu jendela), ditambah klik mouse asli untuk buka, klik di luar, dan Esc.
 - Perombakan 23 Desember 2026: input teks dan VN, tombol ikon, bisa dilipat ke tepi atas. Halamannya lolos 15 langkah di browser, tetapi aplikasi Windows dengan ukuran dan izin mikrofon baru belum dibangun dan belum diuji.
 - Versi 0.1.1 (24 Desember 2026): tombol **Lihat jadwal** membuka daftar **Hari ini** dan **Besok**. Lolos 23 langkah di browser dengan data tiruan. Terpasang di laptop, tetapi belum dicoba dengan akun asli.
+- Baris jadwal di pulau bisa dipilih, lalu dikerjakan, diselesaikan, atau ditunda tanpa menutup daftar. Jadwal lama yang terlewat tidak ditampilkan lagi. Lolos 11 langkah di browser dengan data tiruan.
+- Saat teks lebih dari satu baris, pulau memakai bentuk yang lebih tinggi. Kolomnya tampil paling banyak 3 baris, sisanya digulir. Lolos 8 langkah di browser.
 - Pulau berwarna kuning selama 15 menit setelah jadwal berakhir tanpa ditanggapi. Setelah itu jadwalnya dipindah otomatis.
 - Alamat web ditanam saat build lewat `SCHENARY_WEB_URL`, jadi installer dibuat ulang setelah web punya alamat tetap.
 - Pulau menyala bersama Windows. Pendaftarannya ditulis installer lewat `desktop/installer.nsh`, dan dihapus oleh uninstaller bawaan Tauri.

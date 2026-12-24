@@ -84,7 +84,7 @@ export function Composer({ label, busy, size = "medium", opensWith, onSend, onVo
           {problem}
         </p>
       )}
-      <div className="flex items-center gap-2.5">
+      <div className={`flex gap-2.5 ${size === "small" ? "items-end" : "items-center"}`}>
         <label htmlFor={id} className="sr-only">
           {label}
         </label>
@@ -98,8 +98,8 @@ export function Composer({ label, busy, size = "medium", opensWith, onSend, onVo
           placeholder={busy ? "Memproses" : label}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
-          className={`field field-sizing-content max-h-36 resize-none placeholder:text-ink-2 ${
-            size === "small" ? "min-h-11 py-[9px]" : "py-[11px]"
+          className={`field field-sizing-content resize-none placeholder:text-ink-2 ${
+            size === "small" ? "max-h-[92px] min-h-11 py-[9px]" : "max-h-36 py-[11px]"
           } ${busy ? "waiting" : ""}`}
         />
         {written ? (

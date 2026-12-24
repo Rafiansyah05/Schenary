@@ -307,6 +307,7 @@
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 22px;
+  scrollbar-color: var(--field) transparent;
 }
 
 .island[data-shape="tucked"] {
@@ -321,6 +322,10 @@
 
 .island[data-shape="login"] {
   overflow-y: auto;
+}
+
+.island * {
+  scrollbar-width: thin;
 }
 
 .island main {

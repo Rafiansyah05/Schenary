@@ -23,10 +23,17 @@ const EVERY_MINUTE = 60_000;
 const READ_FOR_MS = 10_000;
 const SIDE = "flex h-full w-11 shrink-0 items-center justify-center -outline-offset-2 hover:bg-surface-2 active:opacity-70";
 
+const ONE_LINE = 48;
+const TALLER: Partial<Record<Shape, Shape>> = { compose: "open", open: "choices", answer: "choices" };
+
 const DAYS = [
   { label: "Hari ini", ahead: 0 },
   { label: "Besok", ahead: 1 },
 ];
+
+function isLate(block: Block | null | undefined) {
+  return block?.status === "planned" && isPast(block.ends_at);
+}
 
 type Tuck = { tucked: boolean; onTuck: (tucked: boolean) => void };
 
@@ -118,14 +125,32 @@ function SignedOut({ tucked, onTuck }: Tuck) {
   );
 }
 
+function useTall() {
+  const [tall, setTall] = useState(false);
+  const measure = useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    const observer = new ResizeObserver(() => setTall(element.offsetHeight > ONE_LINE));
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      setTall(false);
+    };
+  }, []);
+  return { tall, measure };
+}
+
 function Schedule({ tucked, onTuck }: Tuck) {
   const { data, error } = useResource(todayData, EVERY_MINUTE);
   const { turns, sendText, sendVoice, clear, retry, arrange } = useTurns();
   const [open, setOpen] = useState<"text" | "voice" | null>(null);
   const [ahead, setAhead] = useState<number | null>(null);
+  const [picked, setPicked] = useState<Block | null>(null);
+  const notice = useNotice();
+  const { tall, measure } = useTall();
   const panel = useRef<HTMLElement>(null);
   const block = data && (data.current ?? data.late[0] ?? data.next[0]);
-  const late = block?.status === "planned" && isPast(block.ends_at);
+  const late = isLate(block);
+  const chosen = picked ?? block;
   const turn = turns.at(-1);
   const waiting = isWaiting(turn);
   const unfinished = waiting || Boolean(turn?.error);
@@ -133,9 +158,15 @@ function Schedule({ tucked, onTuck }: Tuck) {
   const close = useCallback(() => {
     setOpen(null);
     setAhead(null);
+    setPicked(null);
     clear();
   }, [clear]);
   useEscape(close);
+
+  function showDay(next: number | null) {
+    setPicked(null);
+    setAhead(next);
+  }
 
   useEffect(() => {
     return listenForChanges({
@@ -164,26 +195,43 @@ function Schedule({ tucked, onTuck }: Tuck) {
     const answered = turn && !waiting;
     const reply = turn?.answer?.stuck.length ? "choices" : "answer";
     const resting = ahead !== null ? "agenda" : block ? "open" : "compose";
+    const shape = answered ? reply : resting;
     return (
-      <Frame shape={answered ? reply : resting} late={late}>
+      <Frame shape={(tall && TALLER[shape]) || shape} late={late}>
         <section ref={panel} aria-label="Schenary" className="flex h-full flex-col justify-between gap-2.5 p-3">
           {answered ? (
             <Reply turn={turn} onRetry={retry} onArrange={arrange} onClose={close} />
           ) : (
             <>
-              {block && <Current block={block} late={late} onFinish={close} />}
-              <DayPicker ahead={ahead} onPick={setAhead} />
-              {ahead !== null && <Agenda day={addDays(today(), ahead)} />}
+              {notice && ahead !== null && !picked ? (
+                <div className="flex min-h-11 items-center pl-1.5">
+                  <Notice text={notice.text} failed={notice.failed} />
+                </div>
+              ) : (
+                chosen && (
+                  <Current
+                    block={chosen}
+                    late={isLate(chosen)}
+                    onFinish={ahead === null ? close : () => setPicked(null)}
+                  />
+                )
+              )}
+              <DayPicker ahead={ahead} onPick={showDay} />
+              {ahead !== null && (
+                <Agenda day={addDays(today(), ahead)} selected={chosen?.id} onSelect={setPicked} />
+              )}
             </>
           )}
-          <Composer
-            label={turn?.answer?.asking ? "Jawab" : "Tulis tugas"}
-            busy={waiting}
-            size="small"
-            opensWith={open}
-            onSend={sendText}
-            onVoice={sendVoice}
-          />
+          <div ref={measure} className="shrink-0">
+            <Composer
+              label={turn?.answer?.asking ? "Jawab" : "Tulis tugas"}
+              busy={waiting}
+              size="small"
+              opensWith={open}
+              onSend={sendText}
+              onVoice={sendVoice}
+            />
+          </div>
         </section>
       </Frame>
     );
@@ -307,19 +355,24 @@ function Reply({ turn, onRetry, onArrange, onClose }: ReplyProps) {
   );
 }
 
+function Notice({ text, failed }: { text: string; failed: boolean }) {
+  return (
+    <span role="status" className={`flex min-w-0 items-center gap-2 ${failed ? "text-danger" : ""}`}>
+      {failed && <LateIcon />}
+      <span className="line-clamp-2 leading-snug" title={text}>
+        {text}
+      </span>
+    </span>
+  );
+}
+
 type SummaryProps = { block: Block | null | undefined; active: boolean; late: boolean; failed: boolean };
 
 function Summary({ block, active, late, failed }: SummaryProps) {
   const notice = useNotice();
 
   if (notice || (failed && !block)) {
-    const warning = notice ? notice.failed : true;
-    return (
-      <span role="status" className={`flex min-w-0 items-center gap-2 ${warning ? "text-danger" : ""}`}>
-        {warning && <LateIcon />}
-        <span className="truncate">{notice?.text ?? "Tidak tersambung"}</span>
-      </span>
-    );
+    return <Notice text={notice?.text ?? "Tidak tersambung"} failed={notice?.failed ?? true} />;
   }
   if (!block) return <span className="text-ink-2">Tambah jadwal</span>;
   return (
