@@ -36,7 +36,7 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 - Push asli terbukti sampai ke Edge lewat layanan Microsoft dengan kunci tes. Android dan iPhone belum dicoba.
 - Enkripsi push ditulis sendiri di `api/src/push.rs` karena crate `web-push` di PRD butuh OpenSSL. Hasilnya dicocokkan dengan contoh resmi RFC 8291.
 - Pengingat yang jatuh di jam tenang digeser ke akhir jam tenang, atau dilewati kalau jadwalnya sudah lewat.
-- `docker-compose.yml` sudah divalidasi, tetapi image belum pernah dibangun.
+- API dipasang lewat Coolify memakai image buatan GitHub Actions (`.github/workflows/api.yml`). `docker-compose.yml` tetap ada untuk menjalankan tanpa Coolify.
 - Langkah deploy ada di `docs/Panduan Deploy.md`.
 
 ## Catatan tahap 5
