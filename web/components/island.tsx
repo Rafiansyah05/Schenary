@@ -8,14 +8,14 @@ import { listenForChanges } from "@/lib/events";
 import { notify, useNotice } from "@/lib/notice";
 import { isRecording } from "@/lib/recorder";
 import { refreshVisible, useResource } from "@/lib/resource";
-import { addDays, dayOf, moment, timeOf, timeRange, today } from "@/lib/time";
+import { addDays, dayName, dayOf, moment, timeOf, timeRange, today } from "@/lib/time";
 import { type Turn, isWaiting, useTurns } from "@/lib/turns";
 import type { Block, Task } from "@/lib/types";
 import { stopSpeaking, unlockVoice } from "@/lib/voice";
 import { Agenda } from "./agenda";
 import { BlockActions } from "./block-actions";
 import { Composer } from "./composer";
-import { ChevronIcon, CloseIcon, LateIcon, MicIcon, ScheduleIcon } from "./icons";
+import { BackIcon, ChevronIcon, CloseIcon, LateIcon, MicIcon, ScheduleIcon } from "./icons";
 import { Login } from "./login";
 import { StuckChoices } from "./stuck-card";
 import { TaskForm } from "./task-form";
@@ -26,11 +26,6 @@ const SIDE = "flex h-full w-11 shrink-0 items-center justify-center -outline-off
 
 const ONE_LINE = 48;
 const TALLER: Partial<Record<Shape, Shape>> = { compose: "open", open: "choices", answer: "choices" };
-
-const DAYS = [
-  { label: "Hari ini", ahead: 0 },
-  { label: "Besok", ahead: 1 },
-];
 
 type Tuck = { tucked: boolean; onTuck: (tucked: boolean) => void };
 
@@ -338,18 +333,32 @@ function DayPicker({ ahead, onPick }: DayPickerProps) {
         {shown ? "Tutup jadwal" : "Lihat jadwal"}
       </button>
       {shown && (
-        <div role="group" aria-label="Pilih hari" className="flex gap-1">
-          {DAYS.map((day) => (
-            <button
-              key={day.label}
-              type="button"
-              className="quiet aria-pressed:bg-surface-2 aria-pressed:text-ink"
-              aria-pressed={day.ahead === ahead}
-              onClick={() => onPick(day.ahead)}
-            >
-              {day.label}
-            </button>
-          ))}
+        <div role="group" aria-label="Pilih hari" className="flex items-center">
+          <button
+            type="button"
+            className="quiet px-0"
+            aria-label="Hari sebelumnya"
+            onClick={() => onPick(ahead - 1)}
+          >
+            <BackIcon />
+          </button>
+          <button
+            type="button"
+            className="quiet tabular w-24 px-0 text-ink"
+            title="Kembali ke hari ini"
+            aria-live="polite"
+            onClick={() => onPick(0)}
+          >
+            {dayName(addDays(today(), ahead))}
+          </button>
+          <button
+            type="button"
+            className="quiet rotate-180 px-0"
+            aria-label="Hari berikutnya"
+            onClick={() => onPick(ahead + 1)}
+          >
+            <BackIcon />
+          </button>
         </div>
       )}
     </div>

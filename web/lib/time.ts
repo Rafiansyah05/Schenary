@@ -54,11 +54,14 @@ export function momentInline(iso: string) {
   return moment(iso).replace(/^(Hari|Besok|Kemarin)/, (word) => word.toLowerCase());
 }
 
-export function moment(iso: string) {
-  const at = new Date(iso);
-  const days = (Date.parse(dayOf(iso)) - Date.parse(today())) / DAY_MS;
+export function dayName(day: string) {
+  const days = (Date.parse(day) - Date.parse(today())) / DAY_MS;
   const names: Record<number, string> = { [-1]: "Kemarin", 0: "Hari ini", 1: "Besok" };
-  return `${names[days] ?? shortDate.format(at)} ${clock.format(at)}`;
+  return names[days] ?? shortDate.format(new Date(day));
+}
+
+export function moment(iso: string) {
+  return `${dayName(dayOf(iso))} ${timeOf(iso)}`;
 }
 
 export function isPast(iso: string) {

@@ -54,7 +54,7 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Ikon buatan sendiri menggantikan Lucide.
 - Tanpa Docker untuk pengembangan lokal.
 - Pulau lebih besar dari Design.md bagian 10 dan punya bentuk terlipat. Ukurannya ada di `Shape::size` di `desktop/src/main.rs`.
-- Pulau punya daftar jadwal hari ini dan besok (`web/components/agenda.tsx`), tidak ada di PRD. Baris yang dipilih tampil di atas bersama tombolnya.
+- Pulau punya daftar jadwal per hari, bisa digeser ke tanggal mana pun (`web/components/agenda.tsx`), tidak ada di PRD. Baris yang dipilih tampil di atas bersama tombolnya.
 - Rutinitas (`routines`) membuat tugas biasa untuk 7 hari dengan `routine_id`. Hari baru diisi `services::routines::extend`, dipanggil `plan::keep_up` dari worker. Menghapus satu hari berarti membatalkannya, supaya tidak dibuat ulang.
 - Tugas ditempatkan mulai besok sampai H-3 sebelum deadline (`Planner::preferred`). Kalau tidak muat, dicari dari hari ini sampai deadline, lalu tugas lain yang jamnya bebas digeser tanpa bertanya. Tugas berjam tetap tidak pernah digeser, dan batas harian tetap berlaku. Menggantikan PRD F6.3 dan F6.5.
 - Jadwal terlewat langsung dipindah tanpa tenggang 15 menit (PRD F7), dan blok `missed` tidak dikirim ke tampilan.
