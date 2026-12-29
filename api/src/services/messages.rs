@@ -41,7 +41,7 @@ pub async fn handle(
     source: MsgMode,
     now: Local,
 ) -> Result<Answer, AppError> {
-    let context = db::messages::load_context(conn, owner, text).await?;
+    let context = db::messages::load_context(conn, owner, text, now).await?;
     let default_mode = context.reply_mode.unwrap_or(source);
 
     if let Some(command) = command::parse(text) {
@@ -73,7 +73,7 @@ pub async fn handle(
             return Ok((reading, Changes::default()));
         }
         let changes = Changes {
-            tasks: contract::changes(&reading, &tasks)?,
+            tasks: contract::changes(&reading, &tasks, now.timezone())?,
             routines: contract::routine_changes(&reading, &habits)?,
         };
         Ok((reading, changes))
@@ -217,7 +217,9 @@ async fn apply_routines(
     for change in changes {
         notes.push(match change {
             RoutineChange::Save(id, input) => routines::store(conn, owner, id, input, now).await?,
-            RoutineChange::Stop(id) => routines::stop(conn, owner, id, now).await?,
+            RoutineChange::Stop(id) => {
+                RoutineNote::Stopped(routines::stop(conn, owner, id, now).await?)
+            }
         });
     }
     Ok(notes)

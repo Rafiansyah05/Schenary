@@ -7,7 +7,7 @@ import { useResource } from "@/lib/resource";
 import { addDays, dayOf, longDay, mondayOf, timeOf, timeRange, today, weekRange } from "@/lib/time";
 import type { Block } from "@/lib/types";
 import { BlockState } from "./block-state";
-import { Failure, Skeleton } from "./feedback";
+import { Failure, NoSchedule, Skeleton } from "./feedback";
 import { BackIcon } from "./icons";
 import { useOverlays } from "./overlays";
 import { Screen } from "./screen";
@@ -74,7 +74,11 @@ export function ScheduleScreen() {
 
       {error && <Failure message={error} onRetry={week.refresh} />}
       {!data && !error && <Skeleton label="Memuat jadwal" />}
-      {blocks?.length === 0 && <p className="py-6 text-ink-2">Belum ada jadwal.</p>}
+      {blocks?.length === 0 && (
+        <div className="py-6">
+          <NoSchedule day={day} />
+        </div>
+      )}
       {blocks && blocks.length > 0 && (
         <ol className="flex flex-col gap-2.5">
           {blocks.map((block) => (

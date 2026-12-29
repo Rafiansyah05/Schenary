@@ -107,3 +107,12 @@ CI/CD: setiap push ke `main` yang mengubah `api` memasang API sendiri lewat lang
 - Skema: `supabase/migrations/0004_active_hours_and_start_dates.sql`, diterapkan ke Supabase asli pada 29 Desember 2026.
 - Tes: 92 tes unit, 48 tes integrasi, dan 16 langkah browser baru.
 - Belum diuji: DeepSeek asli dengan instruksi baru, pulau di Windows, dan pindah zona di HP sungguhan.
+
+## Jenis tugas di form (29 Desember 2026)
+
+- Rutinitas terisi 31 hari ke depan, sebelumnya 7 hari, jadi hari yang jauh tidak lagi kosong.
+- Form ubah tugas di web dan pulau punya Jenis: Tugas, Jadwal tetap, atau Rutinitas (Harian, Mingguan, Bulanan). Pindah jenis langsung menyusun ulang jadwal.
+- Rutinitas bisa diubah untuk satu hari saja atau semua hari dari form yang sama.
+- AI menyebut jenis tiap tugas, dan backend merapikan tanggalnya. Ralat seperti "itu bukan deadline" ikut terbaca.
+- Tes: 94 tes unit, 50 tes integrasi, dan 8 langkah browser baru.
+- Belum diuji: DeepSeek asli dengan instruksi baru dan pulau di Windows.

@@ -8,8 +8,7 @@ use super::{
     time::{Local, day_end, day_in, instant},
 };
 
-pub const DAYS_AHEAD: u64 = 6;
-const MONTH_AHEAD: u64 = 31;
+pub const DAYS_AHEAD: u64 = 31;
 pub const DEFAULT_MINUTES: i32 = 60;
 pub const DEFAULT_PRIORITY: i16 = 2;
 const MAX_MINUTES: i32 = 720;
@@ -103,8 +102,7 @@ impl RoutinePatch {
 impl Routine {
     pub fn coming(&self, now: Local) -> Vec<Occurrence> {
         let today = now.date_naive();
-        let ahead = self.month_day.map_or(DAYS_AHEAD, |_| MONTH_AHEAD);
-        (0..=ahead)
+        (0..=DAYS_AHEAD)
             .filter_map(|ahead| today.checked_add_days(Days::new(ahead)))
             .filter(|day| self.falls_on(*day))
             .map(|day| {
@@ -166,9 +164,9 @@ mod tests {
                 .map(|occurrence| occurrence.day.day())
                 .collect()
         };
-        assert_eq!(days(&[1, 3, 5], "23T05:00"), [23, 25, 28]);
-        assert_eq!(days(&[1, 3, 5], "23T07:00"), [25, 28]);
-        assert_eq!(days(&[1, 2, 3, 4, 5, 6, 7], "23T05:00").len(), 7);
+        assert_eq!(days(&[1, 3, 5], "23T05:00")[..3], [23, 25, 28]);
+        assert_eq!(days(&[1, 3, 5], "23T07:00")[..2], [25, 28]);
+        assert_eq!(days(&[1, 2, 3, 4, 5, 6, 7], "23T05:00").len(), 32);
     }
 
     #[test]

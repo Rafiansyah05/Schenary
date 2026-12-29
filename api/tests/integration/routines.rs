@@ -1,8 +1,8 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use schenary_api::{
     db,
     domain::{
-        model::{TaskPatch, TaskStatus},
+        model::{TaskPatch, TaskStatus, Timing},
         planner::Choice,
         routine::RoutineInput,
         scheduler::{BusyWindow, WorkWindow},
@@ -10,6 +10,7 @@ use schenary_api::{
     },
     error::AppError,
     services::{
+        answer::stuck,
         plan::{self, BlockAction},
         routines, settings,
     },
@@ -59,6 +60,12 @@ async fn starts(conn: &mut PgConnection, owner: Uuid) -> Vec<DateTime<Utc>> {
         .collect()
 }
 
+async fn first_week(conn: &mut PgConnection, owner: Uuid) -> Vec<DateTime<Utc>> {
+    let mut list = starts(conn, owner).await;
+    list.retain(|start| *start < at("30T00:00"));
+    list
+}
+
 async fn only(conn: &mut PgConnection, owner: Uuid) -> Uuid {
     let list = db::routines::list(conn, owner).await.unwrap();
     assert_eq!(list.len(), 1);
@@ -84,7 +91,7 @@ async fn kalimat_rutin_dibuat_diubah_lalu_dihentikan() {
     );
     assert_eq!(created.created_routines.len(), 1);
     assert_eq!(
-        starts(&mut tx, owner).await,
+        first_week(&mut tx, owner).await,
         [at("25T06:00"), at("28T06:00")]
     );
 
@@ -101,7 +108,7 @@ async fn kalimat_rutin_dibuat_diubah_lalu_dihentikan() {
             .starts_with("Olahraga udah kuubah: tiap Kamis dan Sabtu 19.00")
     );
     assert_eq!(
-        starts(&mut tx, owner).await,
+        first_week(&mut tx, owner).await,
         [at("24T19:00"), at("26T19:00")]
     );
 
@@ -146,7 +153,7 @@ async fn rutinitas_bulanan_dibuat_lalu_jadi_mingguan() {
     )
     .await;
     assert!(updated.reply.contains("tiap Senin 09.00"));
-    assert_eq!(starts(&mut tx, owner).await, [at("28T09:00")]);
+    assert_eq!(first_week(&mut tx, owner).await, [at("28T09:00")]);
     let saved = &db::routines::list(&mut tx, owner).await.unwrap()[0];
     assert_eq!(
         (saved.weekdays.as_slice(), saved.month_day),
@@ -164,7 +171,7 @@ async fn hari_baru_terisi_sendiri_dan_yang_lewat_dilepas() {
     routines::save(&mut tx, owner, None, sport(&EVERY_DAY, "06:00"), now)
         .await
         .unwrap();
-    assert_eq!(starts(&mut tx, owner).await.len(), 7);
+    assert_eq!(starts(&mut tx, owner).await.len(), 32);
     assert!(plan::keep_up(&mut tx, owner, now).await.unwrap().is_none());
 
     let evening = here("23T22:30");
@@ -177,11 +184,11 @@ async fn hari_baru_terisi_sendiri_dan_yang_lewat_dilepas() {
     assert_eq!(stuck.unwrap(), []);
     let filled = starts(&mut tx, owner).await;
     assert_eq!(filled.first(), Some(&at("24T06:00")));
-    assert_eq!(filled.last(), Some(&at("30T06:00")));
+    assert_eq!(filled.last(), Some(&(at("24T06:00") + Duration::days(31))));
     let active = db::tasks::list(&mut tx, owner, TaskStatus::Active)
         .await
         .unwrap();
-    assert_eq!(active.len(), 7);
+    assert_eq!(active.len(), 32);
     tx.rollback().await.unwrap();
 }
 
@@ -197,7 +204,7 @@ async fn terlewat_pindah_di_hari_yang_sama() {
     plan::keep_up(&mut tx, owner, here("23T07:00"))
         .await
         .unwrap();
-    assert_eq!(starts(&mut tx, owner).await, [at("23T07:00")]);
+    assert_eq!(first_week(&mut tx, owner).await, [at("23T07:00")]);
     tx.rollback().await.unwrap();
 }
 
@@ -224,7 +231,7 @@ async fn satu_hari_bisa_dipindah_atau_dilewati_tanpa_mengubah_lainnya() {
         .unwrap();
     plan::remove(&mut tx, owner, ids[2], now).await.unwrap();
     assert_eq!(
-        starts(&mut tx, owner).await,
+        first_week(&mut tx, owner).await,
         [at("23T06:00"), at("26T07:00")]
     );
 
@@ -235,10 +242,7 @@ async fn satu_hari_bisa_dipindah_atau_dilewati_tanpa_mengubah_lainnya() {
     plan::keep_up(&mut tx, owner, here("24T00:01"))
         .await
         .unwrap();
-    assert_eq!(
-        starts(&mut tx, owner).await,
-        [at("26T07:00"), at("30T06:00")]
-    );
+    assert_eq!(first_week(&mut tx, owner).await, [at("26T07:00")]);
 
     let id = only(&mut tx, owner).await;
     routines::remove(&mut tx, owner, id, here("24T00:02"))
@@ -268,22 +272,23 @@ async fn bentrok_disebut_harinya_dan_dicarikan_jam_di_hari_itu() {
     let answer = routines::save(&mut tx, owner, None, sport(&[4, 5], "10:00"), now)
         .await
         .unwrap();
-    assert!(
-        answer
-            .reply
-            .ends_with("Belum dapat jadwal: jamnya bentrok sama Kuliah pada Jumat, 25 Des.")
-    );
+    assert!(answer.reply.ends_with(
+        "Belum dapat jadwal: jamnya bentrok sama Kuliah pada Jumat, 25 Des, dan 4 hari lain."
+    ));
     let blocked = db::tasks::list(&mut tx, owner, TaskStatus::Active)
         .await
         .unwrap()
         .into_iter()
         .find(|task| task.scheduled_at.is_none())
         .unwrap();
+    let warned = stuck(&db::plan::load(&mut tx, owner, now).await.unwrap());
+    assert_eq!(warned.len(), 1);
+    assert_eq!(warned[0].task.id, blocked.id);
     plan::arrange(&mut tx, owner, blocked.id, Choice::AnyTime, now)
         .await
         .unwrap();
     assert_eq!(
-        starts(&mut tx, owner).await,
+        first_week(&mut tx, owner).await,
         [at("24T10:00"), at("25T05:00")]
     );
     tx.rollback().await.unwrap();
@@ -298,11 +303,12 @@ async fn pengingat_rutin_tidak_langsung_gencar_dan_ai_tahu_jamnya() {
     routines::save(&mut tx, owner, None, sport(&[4], "10:00"), now)
         .await
         .unwrap();
-    let levels: Vec<i16> = sqlx::query_scalar("select level from notifications where user_id = $1")
-        .bind(owner)
-        .fetch_all(&mut *tx)
-        .await
-        .unwrap();
+    let levels: Vec<i16> =
+        sqlx::query_scalar("select distinct level from notifications where user_id = $1")
+            .bind(owner)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
     assert_eq!(levels, [0]);
 
     let (fake, ai) = FakeAi::start(&[
@@ -361,10 +367,101 @@ async fn pindah_zona_menggeser_rutinitas_tapi_tidak_janji_tetap() {
         .unwrap();
     assert_eq!(db::settings::zone(&mut tx, owner).await.unwrap(), zone);
     assert_eq!(
-        starts(&mut tx, owner).await,
+        first_week(&mut tx, owner).await,
         [at("24T09:00"), at("25T14:00")]
     );
     let unknown = settings::save_zone(&mut tx, owner, "Asia/Atlantis", now).await;
     assert!(matches!(unknown, Err(AppError::Invalid(_))));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn tugas_jadi_rutinitas_lalu_kembali_jadi_jadwal_tetap() {
+    let (mut tx, owner) = begin().await;
+    let now = here("23T08:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
+    let meeting =
+        r#"{"items":[{"action":"new","title":"Rapat","fixed_start":"2026-12-25T14:00:00+07:00"}]}"#;
+    let task = say(&mut tx, owner, meeting, now).await.created[0];
+
+    let early = routines::repeat(&mut tx, owner, task, sport(&EVERY_DAY, "03:00"), now).await;
+    assert!(matches!(early, Err(AppError::Invalid(_))));
+    assert_eq!(starts(&mut tx, owner).await, [at("25T14:00")]);
+
+    let repeated = routines::repeat(&mut tx, owner, task, sport(&EVERY_DAY, "10:00"), now)
+        .await
+        .unwrap();
+    assert!(repeated.reply.starts_with("Olahraga jadi rutinitas"));
+    let coming = blocks(&mut tx, owner).await;
+    assert_eq!(coming.len(), 32);
+    assert!(coming.iter().all(|block| block.title == "Olahraga"));
+    let again =
+        routines::repeat(&mut tx, owner, coming[0].task_id, sport(&[1], "10:00"), now).await;
+    assert!(matches!(again, Err(AppError::NotFound)));
+
+    let once = TaskPatch {
+        starts_on: Some("2026-12-26".parse().ok()),
+        due_at: Some(None),
+        fixed_start: Some(Some(at("26T11:00"))),
+        ..TaskPatch::default()
+    };
+    let outside = TaskPatch {
+        fixed_start: Some(Some(at("26T03:00"))),
+        ..once.clone()
+    };
+    let refused = routines::keep_one(&mut tx, owner, coming[1].task_id, &outside, now).await;
+    assert!(matches!(refused, Err(AppError::Invalid(_))));
+    assert_eq!(starts(&mut tx, owner).await.len(), 32);
+
+    let kept = routines::keep_one(&mut tx, owner, coming[1].task_id, &once, now)
+        .await
+        .unwrap();
+    assert!(kept.reply.contains("Rutinitas Olahraga udah kustop."));
+    assert_eq!(starts(&mut tx, owner).await, [at("26T11:00")]);
+    let left = &db::tasks::list(&mut tx, owner, TaskStatus::Active)
+        .await
+        .unwrap()[0];
+    assert_eq!((left.id, left.routine_id), (coming[1].task_id, None));
+    assert_eq!(left.timing(), Some(Timing::Fixed));
+    assert!(db::routines::list(&mut tx, owner).await.unwrap().is_empty());
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn banyak_rutinitas_tidak_menutupi_tugas_biasa() {
+    let (mut tx, owner) = begin().await;
+    let now = here("23T08:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
+    for hour in 10..18 {
+        let start = format!("{hour}:00");
+        routines::save(&mut tx, owner, None, sport(&EVERY_DAY, &start), now)
+            .await
+            .unwrap();
+    }
+    let task = say(
+        &mut tx,
+        owner,
+        r#"{"items":[{"action":"new","title":"Skripsi"}]}"#,
+        now,
+    )
+    .await
+    .created[0];
+    let active = db::tasks::list(&mut tx, owner, TaskStatus::Active)
+        .await
+        .unwrap();
+    assert_eq!(active.len(), 8 * 32 + 1);
+    assert_eq!(active[0].id, task);
+    let context = db::messages::load_context(&mut tx, owner, "skripsi", now)
+        .await
+        .unwrap();
+    assert_eq!(context.tasks[0].id, task);
+    assert!(
+        context
+            .tasks
+            .iter()
+            .all(|task| task.due_at.is_none_or(|due| due < at("30T08:00")))
+    );
     tx.rollback().await.unwrap();
 }

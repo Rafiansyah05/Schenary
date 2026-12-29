@@ -1,4 +1,5 @@
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -6,9 +7,11 @@ use uuid::Uuid;
 
 use crate::domain::{
     model::{
-        MsgMode, NewTask, Task, TaskPatch, TaskStatus, valid_duration, valid_priority, valid_title,
+        MsgMode, NewTask, Task, TaskPatch, TaskStatus, Timing, valid_duration, valid_priority,
+        valid_title,
     },
     routine::{DEFAULT_MINUTES, DEFAULT_PRIORITY, Routine, RoutineInput, RoutinePatch},
+    time::{day_end, day_in},
 };
 
 const MAX_ITEMS: usize = 20;
@@ -49,6 +52,8 @@ pub struct Item {
     pub task_id: Option<usize>,
     pub parent_id: Option<usize>,
     pub title: Option<String>,
+    #[serde(rename = "jenis")]
+    pub timing: Option<Timing>,
     pub starts_on: Option<NaiveDate>,
     pub due_at: Option<DateTime<Utc>>,
     pub duration_min: Option<i32>,
@@ -111,11 +116,11 @@ pub fn parse(content: &str) -> Result<Reading, ContractError> {
     Ok(reading)
 }
 
-pub fn changes(reading: &Reading, tasks: &[Task]) -> Result<Vec<Change>, ContractError> {
+pub fn changes(reading: &Reading, tasks: &[Task], zone: Tz) -> Result<Vec<Change>, ContractError> {
     reading
         .items
         .iter()
-        .map(|item| change(item, tasks))
+        .map(|item| change(item, tasks, zone))
         .collect()
 }
 
@@ -141,6 +146,7 @@ pub fn draft(reading: &Reading, tasks: &[Task]) -> Vec<Value> {
                 "tugas": title_of(item.task_id),
                 "induk": title_of(item.parent_id),
                 "title": item.title,
+                "jenis": item.timing,
                 "starts_on": item.starts_on,
                 "due_at": item.due_at,
                 "duration_min": item.duration_min,
@@ -151,7 +157,75 @@ pub fn draft(reading: &Reading, tasks: &[Task]) -> Vec<Value> {
         .collect()
 }
 
-fn change(item: &Item, tasks: &[Task]) -> Result<Change, ContractError> {
+fn sort_new(item: &Item, zone: Tz) -> (Option<NaiveDate>, Option<DateTime<Utc>>) {
+    let day = item.starts_on;
+    match item.timing {
+        Some(Timing::Fixed) => {
+            let date = item.fixed_start.or(item.due_at).map(|at| day_in(at, zone));
+            (day.or(date), None)
+        }
+        Some(Timing::Deadline) if item.due_at.is_none() => {
+            (None, day.map(|day| day_end(day, zone)))
+        }
+        _ => (day, item.due_at),
+    }
+}
+
+fn retime(item: &Item, task: &Task, zone: Tz) -> TaskPatch {
+    let given = TaskPatch {
+        starts_on: item.starts_on.map(Some),
+        due_at: item.due_at.map(Some),
+        fixed_start: item.fixed_start.map(Some),
+        ..TaskPatch::default()
+    };
+    if task.routine_id.is_some() || item.timing == task.timing() {
+        return given;
+    }
+    match item.timing {
+        Some(Timing::Fixed) => {
+            let date = item
+                .fixed_start
+                .or(item.due_at)
+                .or(task.due_at)
+                .map(|at| day_in(at, zone));
+            let day = item.starts_on.or(date);
+            let kept = task
+                .fixed_start
+                .filter(|start| Some(day_in(*start, zone)) == day);
+            TaskPatch {
+                starts_on: Some(day),
+                due_at: Some(None),
+                fixed_start: Some(item.fixed_start.or(kept)),
+                ..given
+            }
+        }
+        Some(Timing::Deadline) => {
+            let planned = task
+                .starts_on
+                .or(task.fixed_start.map(|start| day_in(start, zone)));
+            if item
+                .due_at
+                .is_some_and(|due| Some(day_in(due, zone)) != planned)
+            {
+                return given;
+            }
+            let day = item.starts_on.or(task.starts_on);
+            let due_at = item
+                .due_at
+                .or(day.map(|day| day_end(day, zone)))
+                .or(task.fixed_start);
+            TaskPatch {
+                starts_on: Some(None),
+                due_at: Some(due_at),
+                fixed_start: Some(item.fixed_start),
+                ..given
+            }
+        }
+        None => given,
+    }
+}
+
+fn change(item: &Item, tasks: &[Task], zone: Tz) -> Result<Change, ContractError> {
     if item
         .duration_min
         .is_some_and(|minutes| !valid_duration(minutes))
@@ -175,30 +249,33 @@ fn change(item: &Item, tasks: &[Task]) -> Result<Change, ContractError> {
     let title = title.map(str::to_owned);
 
     Ok(match item.action {
-        Action::New | Action::Subtask => Change::Create(NewTask {
-            parent_id: match item.action {
-                Action::Subtask => Some(resolve(item.parent_id, tasks)?),
-                _ => None,
-            },
-            title: title.ok_or(ContractError::Title)?,
-            starts_on: item.starts_on,
-            due_at: item.due_at,
-            fixed_start: item.fixed_start,
-            duration_min: item.duration_min,
-            priority: item.priority,
-        }),
-        Action::Update => Change::Update(
-            resolve(item.task_id, tasks)?,
-            TaskPatch {
-                title,
-                starts_on: item.starts_on.map(Some),
-                due_at: item.due_at.map(Some),
-                fixed_start: item.fixed_start.map(Some),
+        Action::New | Action::Subtask => {
+            let (starts_on, due_at) = sort_new(item, zone);
+            Change::Create(NewTask {
+                parent_id: match item.action {
+                    Action::Subtask => Some(resolve(item.parent_id, tasks)?),
+                    _ => None,
+                },
+                title: title.ok_or(ContractError::Title)?,
+                starts_on,
+                due_at,
+                fixed_start: item.fixed_start,
                 duration_min: item.duration_min,
                 priority: item.priority,
-                status: None,
-            },
-        ),
+            })
+        }
+        Action::Update => {
+            let task = pick(item.task_id, tasks).ok_or(ContractError::UnknownTask)?;
+            Change::Update(
+                task.id,
+                TaskPatch {
+                    title,
+                    duration_min: item.duration_min,
+                    priority: item.priority,
+                    ..retime(item, task, zone)
+                },
+            )
+        }
         Action::Done => Change::Update(
             resolve(item.task_id, tasks)?,
             TaskPatch::status(TaskStatus::Done),
@@ -265,6 +342,7 @@ fn resolve(number: Option<usize>, tasks: &[Task]) -> Result<Uuid, ContractError>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::time::DEFAULT_ZONE;
 
     fn task(id: u128) -> Task {
         Task {
@@ -286,7 +364,96 @@ mod tests {
 
     fn single(item: &str) -> Result<Vec<Change>, ContractError> {
         let reading = parse(&format!(r#"{{"items":[{item}],"question":null}}"#))?;
-        changes(&reading, &[task(10), task(20)])
+        changes(&reading, &[task(10), task(20)], DEFAULT_ZONE)
+    }
+
+    fn retimed(before: Task, item: &str) -> (Option<String>, Option<String>, Option<String>) {
+        let reading = parse(&format!(r#"{{"items":[{item}]}}"#)).unwrap();
+        let result = changes(&reading, std::slice::from_ref(&before), DEFAULT_ZONE).unwrap();
+        let [Change::Update(_, patch)] = result.as_slice() else {
+            panic!("harus update");
+        };
+        let show = |at: DateTime<Utc>| {
+            at.with_timezone(&DEFAULT_ZONE)
+                .format("%dT%H:%M")
+                .to_string()
+        };
+        (
+            patch
+                .starts_on
+                .unwrap_or(before.starts_on)
+                .map(|day| day.format("%d").to_string()),
+            patch.due_at.unwrap_or(before.due_at).map(show),
+            patch.fixed_start.unwrap_or(before.fixed_start).map(show),
+        )
+    }
+
+    fn some(value: &str) -> Option<String> {
+        Some(value.to_owned())
+    }
+
+    #[test]
+    fn jenis_menentukan_kolom_tanggal_tugas_baru() {
+        let created = |item: &str| {
+            let result = single(item).unwrap();
+            let [Change::Create(created)] = result.as_slice() else {
+                panic!("harus satu tugas baru");
+            };
+            (created.starts_on, created.due_at.is_some())
+        };
+        let day = "2027-01-17".parse().ok();
+        assert_eq!(
+            created(
+                r#"{"action":"new","title":"Upload","jenis":"tetap","due_at":"2027-01-17T23:59:00+07:00"}"#
+            ),
+            (day, false)
+        );
+        assert_eq!(
+            created(
+                r#"{"action":"new","title":"Upload","jenis":"deadline","starts_on":"2027-01-17"}"#
+            ),
+            (None, true)
+        );
+        assert_eq!(
+            created(
+                r#"{"action":"new","title":"Upload","jenis":"deadline","starts_on":"2027-01-17","due_at":"2027-01-20T23:59:00+07:00"}"#
+            ),
+            (day, true)
+        );
+    }
+
+    #[test]
+    fn ralat_jenis_memindahkan_tanggalnya() {
+        let deadline = || Task {
+            due_at: "2027-01-17T23:59:00+07:00".parse().ok(),
+            fixed_start: "2027-01-12T15:00:00+07:00".parse().ok(),
+            ..task(1)
+        };
+        let fixed = || Task {
+            starts_on: "2027-01-17".parse().ok(),
+            fixed_start: "2027-01-17T15:00:00+07:00".parse().ok(),
+            ..task(1)
+        };
+        let update = |rest: &str| format!(r#"{{"action":"update","task_id":1{rest}}}"#);
+        assert_eq!(
+            retimed(deadline(), &update(r#","jenis":"tetap""#)),
+            (some("17"), None, None)
+        );
+        assert_eq!(
+            retimed(fixed(), &update(r#","jenis":"deadline""#)),
+            (None, some("17T23:59"), None)
+        );
+        assert_eq!(
+            retimed(
+                fixed(),
+                &update(r#","jenis":"deadline","due_at":"2027-01-20T23:59:00+07:00""#)
+            ),
+            (some("17"), some("20T23:59"), some("17T15:00"))
+        );
+        assert_eq!(
+            retimed(deadline(), &update(r#","duration_min":90"#)),
+            (None, some("17T23:59"), some("12T15:00"))
+        );
     }
 
     #[test]

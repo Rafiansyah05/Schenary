@@ -161,9 +161,20 @@ pub async fn update(
     let before = db::tasks::find(&mut tx, owner, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let after = change(&mut tx, owner, &before, patch, now).await?;
+    settle(tx, owner, &before, patch, Vec::new(), now).await
+}
+
+pub async fn settle(
+    mut tx: Transaction<'_, Postgres>,
+    owner: Uuid,
+    before: &Task,
+    patch: &TaskPatch,
+    notes: Vec<String>,
+    now: Local,
+) -> Result<Answer, AppError> {
+    let after = change(&mut tx, owner, before, patch, now).await?;
     let plan = replan(&mut tx, owner, now, |planner| {
-        release_changed(planner, &before, &after);
+        release_changed(planner, before, &after);
     })
     .await?;
     let outside = matches!(
@@ -175,7 +186,9 @@ pub async fn update(
     }
     commit(tx, owner, now).await?;
     let changed = [(Outcome::of(patch.status), after)];
-    let text = plan.tell(vec![reply::compose(&changed, &plan.results, now)]);
+    let mut sentences = vec![reply::compose(&changed, &plan.results, now)];
+    sentences.extend(notes);
+    let text = plan.tell(sentences);
     Ok(plan.finish(Answer::text(text, MsgMode::Text), &changed))
 }
 

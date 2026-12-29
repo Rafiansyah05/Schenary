@@ -1,3 +1,7 @@
+import { addDays, today } from "@/lib/time";
+
+const ROUTINE_DAYS = 31;
+
 type FailureProps = { message: string; onRetry: () => Promise<void> };
 
 export function Failure({ message, onRetry }: FailureProps) {
@@ -8,6 +12,14 @@ export function Failure({ message, onRetry }: FailureProps) {
         Muat ulang
       </button>
     </div>
+  );
+}
+
+export function NoSchedule({ day }: { day: string }) {
+  return (
+    <p className="text-ink-2">
+      Belum ada jadwal.{day > addDays(today(), ROUTINE_DAYS) && " Rutinitas baru muncul sebulan sebelumnya."}
+    </p>
   );
 }
 

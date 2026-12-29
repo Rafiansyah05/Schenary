@@ -5,7 +5,7 @@ import { useResource } from "@/lib/resource";
 import { mondayOf, timeRange } from "@/lib/time";
 import type { Block, Stuck, Task } from "@/lib/types";
 import { BlockState } from "./block-state";
-import { Failure } from "./feedback";
+import { Failure, NoSchedule } from "./feedback";
 import { StuckCard } from "./stuck-card";
 
 const ROW = "flex min-h-11 w-full items-baseline gap-3 rounded-xl px-1.5 py-2.5 text-left";
@@ -31,7 +31,11 @@ export function Agenda({ day, stuck, selected, onSelect, onOpen, onEdit, onHours
     <div className="min-h-0 grow overflow-y-auto" aria-live="polite">
       {error && <Failure message={error} onRetry={week.refresh} />}
       {!data && !error && <p className="px-1.5 py-2 text-ink-2">Memuat jadwal</p>}
-      {blocks?.length === 0 && stuck.length === 0 && <p className="px-1.5 py-2 text-ink-2">Belum ada jadwal.</p>}
+      {blocks?.length === 0 && stuck.length === 0 && (
+        <div className="px-1.5 py-2">
+          <NoSchedule day={day} />
+        </div>
+      )}
       {stuck.map((one) => (
         <StuckCard
           key={one.task.id}

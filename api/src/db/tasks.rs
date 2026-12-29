@@ -19,8 +19,9 @@ pub async fn list(
                     as scheduled_at
          from tasks
          where user_id = $1 and status = $2
-         order by completed_at desc nulls last, due_at nulls last, priority, created_at
-         limit 200",
+         order by completed_at desc nulls last, routine_id is not null, due_at nulls last, priority,
+                  created_at
+         limit case when $2 = 'active' then 1000 else 200 end",
     )
     .bind(owner)
     .bind(status)
@@ -97,6 +98,19 @@ pub async fn patch(
     .bind(patch.status)
     .bind(patch.starts_on.is_some())
     .bind(patch.starts_on.flatten())
+    .fetch_optional(conn)
+    .await
+}
+
+pub async fn detach(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> sqlx::Result<Option<Task>> {
+    sqlx::query_as(
+        "update tasks set routine_id = null, routine_day = null
+         where id = $1 and user_id = $2 and status = 'active'
+         returning id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
+                   miss_count, completed_at, routine_id, starts_on",
+    )
+    .bind(id)
+    .bind(owner)
     .fetch_optional(conn)
     .await
 }

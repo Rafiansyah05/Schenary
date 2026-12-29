@@ -89,6 +89,8 @@ export const api = {
   deleteTask: (id: string) => request<void>(`/v1/tasks/${id}`, "DELETE"),
   arrangeTask: (id: string, choice: Choice) =>
     request<Answer>(`/v1/tasks/${id}/schedule`, "POST", { choice }),
+  repeatTask: (id: string, routine: RoutineInput) => request<Answer>(`/v1/tasks/${id}/routine`, "POST", routine),
+  keepOne: (id: string, patch: TaskPatch) => request<Answer>(`/v1/tasks/${id}/routine`, "DELETE", patch),
   routines: () => request<Routine[]>("/v1/routines"),
   createRoutine: (routine: RoutineInput) => request<Answer>("/v1/routines", "POST", routine),
   updateRoutine: (id: string, routine: RoutineInput) => request<Answer>(`/v1/routines/${id}`, "PUT", routine),

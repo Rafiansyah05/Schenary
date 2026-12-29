@@ -47,8 +47,12 @@ export function addDays(day: string, count: number) {
   return new Date(Date.parse(day) + count * DAY_MS).toISOString().slice(0, 10);
 }
 
+export function weekdayOf(day: string) {
+  return ((new Date(day).getUTCDay() + 6) % 7) + 1;
+}
+
 export function mondayOf(day: string) {
-  return addDays(day, -((new Date(day).getUTCDay() + 6) % 7));
+  return addDays(day, 1 - weekdayOf(day));
 }
 
 export function longDay(day: string) {

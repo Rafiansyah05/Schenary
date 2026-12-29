@@ -52,6 +52,10 @@ pub fn router(state: AppState) -> Result<Router, ConfigError> {
         .route("/v1/tasks", get(tasks::list))
         .route("/v1/tasks/{id}", patch(tasks::update).delete(tasks::remove))
         .route("/v1/tasks/{id}/schedule", post(plan::arrange))
+        .route(
+            "/v1/tasks/{id}/routine",
+            post(tasks::repeat).delete(tasks::keep_one),
+        )
         .route("/v1/routines", get(routines::list).post(routines::create))
         .route(
             "/v1/routines/{id}",

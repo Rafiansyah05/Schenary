@@ -48,6 +48,7 @@ pub fn build(
                 "due_at": task.due_at.map(minute),
                 "duration_min": task.duration_min,
                 "jadwal": task.scheduled_at.map(minute),
+                "jenis": task.timing(),
                 "rutin": task.routine_id.is_some(),
             })
         })

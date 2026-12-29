@@ -14,6 +14,7 @@ use super::{
 
 const SNOOZE_MINUTES: i64 = 30;
 const MARGIN_DAYS: u64 = 3;
+const ROUTINE_WARNING_DAYS: u64 = 6;
 
 pub type Results = HashMap<Uuid, Result<Placement, Problem>>;
 
@@ -215,7 +216,11 @@ impl Planner {
         let Some(board) = self.board(&HashSet::new()) else {
             return Vec::new();
         };
+        let last = self.today() + Days::new(ROUTINE_WARNING_DAYS);
         self.waiting()
+            .filter(|task| {
+                task.routine_id.is_none() || task.starts_on.is_none_or(|day| day <= last)
+            })
             .map(|task| (task, board.clone().place(&self.job(task), false).err()))
             .collect()
     }

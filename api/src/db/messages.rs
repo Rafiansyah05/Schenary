@@ -12,6 +12,8 @@ use crate::{
     },
 };
 
+const ROUTINE_DAYS: i64 = 7;
+
 #[derive(sqlx::FromRow)]
 pub struct Context {
     pub reply_mode: Option<MsgMode>,
@@ -27,6 +29,7 @@ pub async fn load_context(
     conn: &mut PgConnection,
     owner: Uuid,
     text: &str,
+    now: Local,
 ) -> sqlx::Result<Context> {
     sqlx::query_as(
         "select
@@ -39,6 +42,7 @@ pub async fn load_context(
                            as scheduled_at
                 from tasks
                 where user_id = $1 and status = 'active'
+                  and (routine_id is null or due_at < $3)
                 order by extensions.word_similarity(title, $2) desc, routine_id is not null,
                          due_at nulls last
                 limit 20) t) as tasks,
@@ -60,6 +64,7 @@ pub async fn load_context(
     )
     .bind(owner)
     .bind(text)
+    .bind(now + Duration::days(ROUTINE_DAYS))
     .fetch_one(conn)
     .await
 }

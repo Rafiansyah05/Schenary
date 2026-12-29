@@ -2,16 +2,12 @@
 
 import { useState } from "react";
 import { routinesData } from "@/lib/data";
-import { showDays } from "@/lib/hours";
+import { repeats } from "@/lib/kind";
 import { useResource } from "@/lib/resource";
 import { duration } from "@/lib/time";
 import type { Routine } from "@/lib/types";
 import { Failure, Skeleton } from "./feedback";
 import { RoutineSheet } from "./routine-sheet";
-
-function repeats({ month_day, weekdays }: Routine) {
-  return month_day ? `Tiap tanggal ${month_day}` : showDays(weekdays);
-}
 
 export function RoutineList() {
   const { data: routines, error } = useResource(routinesData);

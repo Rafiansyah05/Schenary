@@ -1,4 +1,4 @@
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
@@ -26,7 +26,54 @@ pub async fn save(
     input: RoutineInput,
     now: Local,
 ) -> Result<Answer, AppError> {
+    let tx = begin(conn, owner).await?;
+    finish(tx, owner, id, input, now).await
+}
+
+pub async fn repeat(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    task: Uuid,
+    input: RoutineInput,
+    now: Local,
+) -> Result<Answer, AppError> {
     let mut tx = begin(conn, owner).await?;
+    let before = db::tasks::find(&mut tx, owner, task)
+        .await?
+        .filter(|task| task.status == TaskStatus::Active && task.routine_id.is_none())
+        .ok_or(AppError::NotFound)?;
+    let replaced = TaskPatch::status(TaskStatus::Cancelled);
+    plan::change(&mut tx, owner, &before, &replaced, now).await?;
+    finish(tx, owner, None, input, now).await
+}
+
+pub async fn keep_one(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    task: Uuid,
+    patch: &TaskPatch,
+    now: Local,
+) -> Result<Answer, AppError> {
+    let mut tx = begin(conn, owner).await?;
+    let routine = db::tasks::find(&mut tx, owner, task)
+        .await?
+        .and_then(|task| task.routine_id)
+        .ok_or(AppError::NotFound)?;
+    let kept = db::tasks::detach(&mut tx, owner, task)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let title = stop(&mut tx, owner, routine, now).await?;
+    let notes = vec![reply::routine_stopped(&title)];
+    plan::settle(tx, owner, &kept, patch, notes, now).await
+}
+
+async fn finish(
+    mut tx: Transaction<'_, Postgres>,
+    owner: Uuid,
+    id: Option<Uuid>,
+    input: RoutineInput,
+    now: Local,
+) -> Result<Answer, AppError> {
     let note = store(&mut tx, owner, id, input, now).await?;
     let plan = replan(&mut tx, owner, now, |_| {}).await?;
     if never_active(&note, &plan) {
@@ -84,7 +131,7 @@ pub async fn stop(
     owner: Uuid,
     id: Uuid,
     now: Local,
-) -> Result<RoutineNote, AppError> {
+) -> Result<String, AppError> {
     db::routines::clear_coming(conn, owner, id, now).await?;
     let cancelled = TaskPatch::status(TaskStatus::Cancelled);
     for task in db::routines::unfinished(conn, owner, id).await? {
@@ -93,7 +140,6 @@ pub async fn stop(
     }
     db::routines::delete(conn, owner, id)
         .await?
-        .map(RoutineNote::Stopped)
         .ok_or(AppError::RoutineNotFound)
 }
 

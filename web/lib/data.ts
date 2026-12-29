@@ -71,6 +71,14 @@ export function saveTask(id: string, patch: TaskPatch) {
   return settle(api.updateTask(id, patch));
 }
 
+export function repeatTask(id: string, routine: RoutineInput) {
+  return settle(api.repeatTask(id, routine));
+}
+
+export function keepOne(id: string, patch: TaskPatch) {
+  return settle(api.keepOne(id, patch));
+}
+
 export function saveRoutine(id: string | undefined, routine: RoutineInput) {
   return settle(id ? api.updateRoutine(id, routine) : api.createRoutine(routine));
 }

@@ -63,6 +63,25 @@ pub struct Task {
     pub starts_on: Option<NaiveDate>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Timing {
+    #[serde(rename = "deadline")]
+    Deadline,
+    #[serde(rename = "tetap")]
+    Fixed,
+}
+
+impl Task {
+    pub fn timing(&self) -> Option<Timing> {
+        match (self.due_at, self.starts_on, self.fixed_start) {
+            _ if self.routine_id.is_some() => None,
+            (Some(_), _, _) => Some(Timing::Deadline),
+            (None, None, None) => None,
+            _ => Some(Timing::Fixed),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewTask {
     pub parent_id: Option<Uuid>,

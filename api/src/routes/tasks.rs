@@ -9,7 +9,10 @@ use uuid::Uuid;
 
 use crate::{
     db,
-    domain::model::{Task, TaskPatch, TaskStatus, valid_duration, valid_priority, valid_title},
+    domain::{
+        model::{Task, TaskPatch, TaskStatus, valid_duration, valid_priority, valid_title},
+        routine::RoutineInput,
+    },
     error::AppError,
     services::{self, answer::Answer},
     state::AppState,
@@ -92,6 +95,31 @@ pub async fn update(
     let mut conn = state.pool.acquire().await?;
     let now = state.now(&mut conn).await?;
     services::plan::update(&mut conn, state.owner, id, &patch, now)
+        .await
+        .map(Json)
+}
+
+pub async fn repeat(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<RoutineInput>,
+) -> Result<Json<Answer>, AppError> {
+    let mut conn = state.pool.acquire().await?;
+    let now = state.now(&mut conn).await?;
+    services::routines::repeat(&mut conn, state.owner, id, input, now)
+        .await
+        .map(Json)
+}
+
+pub async fn keep_one(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<PatchInput>,
+) -> Result<Json<Answer>, AppError> {
+    let patch = TaskPatch::try_from(input)?;
+    let mut conn = state.pool.acquire().await?;
+    let now = state.now(&mut conn).await?;
+    services::routines::keep_one(&mut conn, state.owner, id, &patch, now)
         .await
         .map(Json)
 }

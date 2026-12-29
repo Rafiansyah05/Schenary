@@ -58,12 +58,14 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Tanpa Docker untuk pengembangan lokal.
 - Pulau lebih besar dari Design.md bagian 10 dan punya bentuk terlipat. Ukurannya ada di `Shape::size` di `desktop/src/main.rs`.
 - Pulau punya daftar jadwal per hari, bisa digeser ke tanggal mana pun (`web/components/agenda.tsx`), tidak ada di PRD. Baris yang dipilih tampil di atas bersama tombolnya.
-- Rutinitas (`routines`) membuat tugas biasa untuk 7 hari dengan `routine_id`. Hari baru diisi `services::routines::extend`, dipanggil `plan::keep_up` dari worker. Menghapus satu hari berarti membatalkannya, supaya tidak dibuat ulang.
+- Rutinitas (`routines`) membuat tugas biasa untuk 31 hari ke depan (`DAYS_AHEAD`) dengan `routine_id`. Kartu "Belum dapat jadwal" dan konteks AI hanya memuat rutinitas 7 hari terdekat. Hari baru diisi `services::routines::extend`, dipanggil `plan::keep_up` dari worker. Menghapus satu hari berarti membatalkannya, supaya tidak dibuat ulang.
 - Jam aktif (`work_hours`) boleh lewat tengah malam dan milik hari mulainya. Di luar jam aktif tidak ada jadwal sama sekali, termasuk jam pilihan sendiri. Menggantikan PRD F6.6.
 - `tasks.starts_on` adalah hari pertama tugas boleh dikerjakan. Kalau diisi tanpa deadline, tugas ditaruh di tanggal itu dan aturan H-3 tidak dipakai. `due_at` hanya untuk batas akhir.
+- Jenis tugas tidak disimpan, tapi diturunkan: `routine_id` berarti rutinitas, tanpa `due_at` tapi ada `starts_on` atau `fixed_start` berarti jadwal tetap, sisanya tugas. Aturannya ada di `Task::timing` dan `web/lib/kind.ts`, dan harus sama. AI mengisi `jenis`, lalu `contract.rs` memindahkan tanggalnya ke kolom yang benar.
+- `POST /v1/tasks/{id}/routine` mengubah tugas jadi rutinitas. `DELETE` di alamat yang sama menghentikan rutinitasnya dan menyisakan satu jadwal itu.
 - Pindah zona menggeser rutinitas ke jam setempat yang baru. Janji berjam tetap tidak ikut bergeser.
 - Panel **Rutinitas** dan **Atur** di pulau memakai komponen yang sama dengan web (`routine-list.tsx`, `settings-sections.tsx`), dengan bentuk `login`. `Sheet` memenuhi jendela pulau lewat `.island .sheet`.
-- Rutinitas bulanan memakai `routines.month_day` dengan `weekdays` kosong, dan tugasnya dibuat sampai 31 hari ke depan. Tanggal yang tidak ada di bulan itu jatuh di hari terakhirnya. Rutinitas tahunan belum ada.
+- Rutinitas bulanan memakai `routines.month_day` dengan `weekdays` kosong. Tanggal yang tidak ada di bulan itu jatuh di hari terakhirnya. Rutinitas tahunan belum ada.
 - Suara balasan memakai `id-ID-Gadis:DragonHDLatestNeural`, bukan `id-ID-GadisNeural`. Suara HD mengabaikan nada, jadi pengaturan Nada tidak ditampilkan.
 - Tugas ditempatkan mulai besok sampai H-3 sebelum deadline (`Planner::preferred`). Kalau tidak muat, dicari dari hari ini sampai deadline, lalu tugas lain yang jamnya bebas digeser tanpa bertanya. Tugas berjam tetap tidak pernah digeser, dan batas harian tetap berlaku. Menggantikan PRD F6.3 dan F6.5.
 - Jadwal terlewat langsung dipindah tanpa tenggang 15 menit (PRD F7), dan blok `missed` tidak dikirim ke tampilan.
