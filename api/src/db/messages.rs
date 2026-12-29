@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::Duration;
 use serde_json::Value;
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
@@ -8,6 +8,7 @@ use crate::{
     domain::{
         model::{MsgMode, Task},
         routine::Routine,
+        time::Local,
     },
 };
 
@@ -32,7 +33,7 @@ pub async fn load_context(
             (select reply_mode from settings where user_id = $1) as reply_mode,
             (select coalesce(json_agg(t), '[]'::json) from (
                 select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                       miss_count, completed_at, routine_id,
+                       miss_count, completed_at, routine_id, starts_on,
                        (select min(b.starts_at) from schedule_blocks b
                         where b.task_id = tasks.id and b.status in ('planned', 'in_progress'))
                            as scheduled_at
@@ -66,7 +67,7 @@ pub async fn load_context(
 pub async fn record_exchange(
     conn: &mut PgConnection,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
     asked: (MsgMode, &str),
     answered: (MsgMode, &str),
 ) -> sqlx::Result<()> {

@@ -1,10 +1,12 @@
 use std::{str::FromStr, sync::Arc, time::Duration};
 
+use chrono::Utc;
+use chrono_tz::Tz;
 use sqlx::{
-    PgPool,
+    PgConnection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
 };
-use tokio::sync::broadcast;
+use tokio::sync::{RwLock, broadcast};
 use uuid::Uuid;
 
 use crate::{
@@ -12,6 +14,8 @@ use crate::{
     auth::JwtVerifier,
     changes::{Change, Changes},
     config::{Config, ConfigError},
+    db,
+    domain::time::Local,
     push::PushClient,
     speech::SpeechClient,
 };
@@ -26,6 +30,7 @@ pub struct AppState {
     pub verifier: Arc<JwtVerifier>,
     pub owner: Uuid,
     pub allowed_origin: String,
+    zone: Arc<RwLock<Option<Tz>>>,
 }
 
 impl AppState {
@@ -61,7 +66,25 @@ impl AppState {
             )),
             owner: config.owner_user_id,
             allowed_origin: config.allowed_origin,
+            zone: Arc::default(),
         })
+    }
+
+    pub async fn now(&self, conn: &mut PgConnection) -> sqlx::Result<Local> {
+        let known = *self.zone.read().await;
+        let zone = match known {
+            Some(zone) => zone,
+            None => {
+                let zone = db::settings::zone(conn, self.owner).await?;
+                self.move_to(zone).await;
+                zone
+            }
+        };
+        Ok(Utc::now().with_timezone(&zone))
+    }
+
+    pub async fn move_to(&self, zone: Tz) {
+        *self.zone.write().await = Some(zone);
     }
 
     pub fn announce(&self, client: &str) {

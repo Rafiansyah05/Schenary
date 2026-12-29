@@ -3,7 +3,6 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use chrono::Utc;
 use uuid::Uuid;
 
 use crate::{
@@ -24,7 +23,8 @@ pub async fn create(
     Json(input): Json<RoutineInput>,
 ) -> Result<Json<Answer>, AppError> {
     let mut conn = state.pool.acquire().await?;
-    services::routines::save(&mut conn, state.owner, None, input, Utc::now())
+    let now = state.now(&mut conn).await?;
+    services::routines::save(&mut conn, state.owner, None, input, now)
         .await
         .map(Json)
 }
@@ -35,7 +35,8 @@ pub async fn update(
     Json(input): Json<RoutineInput>,
 ) -> Result<Json<Answer>, AppError> {
     let mut conn = state.pool.acquire().await?;
-    services::routines::save(&mut conn, state.owner, Some(id), input, Utc::now())
+    let now = state.now(&mut conn).await?;
+    services::routines::save(&mut conn, state.owner, Some(id), input, now)
         .await
         .map(Json)
 }
@@ -45,6 +46,7 @@ pub async fn remove(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
     let mut conn = state.pool.acquire().await?;
-    services::routines::remove(&mut conn, state.owner, id, Utc::now()).await?;
+    let now = state.now(&mut conn).await?;
+    services::routines::remove(&mut conn, state.owner, id, now).await?;
     Ok(StatusCode::NO_CONTENT)
 }

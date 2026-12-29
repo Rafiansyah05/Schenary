@@ -1,4 +1,3 @@
-use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -20,7 +19,7 @@ use crate::{
         command::{self, Command},
         model::{MsgMode, Task},
         reply::{self, Outcome, RoutineNote},
-        time::day_start,
+        time::Local,
     },
     error::AppError,
 };
@@ -40,7 +39,7 @@ pub async fn handle(
     owner: Uuid,
     text: &str,
     source: MsgMode,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Answer, AppError> {
     let context = db::messages::load_context(conn, owner, text).await?;
     let default_mode = context.reply_mode.unwrap_or(source);
@@ -140,7 +139,7 @@ pub async fn handle(
 async fn record(
     conn: &mut PgConnection,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
     asked: (MsgMode, &str),
     answer: &Answer,
 ) -> sqlx::Result<()> {
@@ -152,7 +151,7 @@ async fn run_command(
     owner: Uuid,
     command: Command,
     mode: MsgMode,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Answer, AppError> {
     Ok(match command {
         Command::ReplyMode(chosen) => {
@@ -167,22 +166,20 @@ async fn run_command(
             plan::act_on_active(conn, owner, BlockAction::Snooze, now).await?,
             mode,
         ),
-        Command::AgendaToday => Answer::text(agenda(conn, owner, now, now).await?, mode),
-        Command::AgendaTomorrow => Answer::text(
-            agenda(conn, owner, day_start(now) + Duration::days(1), now).await?,
-            mode,
-        ),
+        Command::AgendaToday => Answer::text(agenda(conn, owner, "Hari ini", 0, now).await?, mode),
+        Command::AgendaTomorrow => Answer::text(agenda(conn, owner, "Besok", 1, now).await?, mode),
     })
 }
 
 async fn agenda(
     conn: &mut PgConnection,
     owner: Uuid,
-    day: DateTime<Utc>,
-    now: DateTime<Utc>,
+    day: &str,
+    ahead: u64,
+    now: Local,
 ) -> sqlx::Result<String> {
     let planner = db::plan::load(conn, owner, now).await?;
-    Ok(reply::agenda(&planner.on_day(day), now))
+    Ok(reply::agenda(day, &planner.on_day(ahead), now))
 }
 
 async fn read(
@@ -191,7 +188,7 @@ async fn read(
     owner: Uuid,
     messages: &[ChatMessage],
     resolve: impl Fn(Reading) -> Result<(Reading, Changes), ContractError>,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<(Reading, Changes), AppError> {
     let mut cause = ContractError::Malformed;
     for _ in 0..MAX_ATTEMPTS {
@@ -199,7 +196,7 @@ async fn read(
             .complete(messages)
             .await
             .map_err(|error| AppError::Ai(error.to_string()))?;
-        let spent = cost::usd(completion.usage, now);
+        let spent = cost::usd(completion.usage, now.to_utc());
         db::usage::record(conn, owner, completion.usage, spent).await?;
         let parsed = contract::parse(&completion.content).and_then(&resolve);
         match parsed {
@@ -214,7 +211,7 @@ async fn apply_routines(
     conn: &mut PgConnection,
     owner: Uuid,
     changes: Vec<RoutineChange>,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Vec<RoutineNote>, AppError> {
     let mut notes = Vec::with_capacity(changes.len());
     for change in changes {
@@ -238,7 +235,7 @@ async fn apply(
     owner: Uuid,
     known: &[Task],
     changes: Vec<Change>,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Vec<(Outcome, Task)>, AppError> {
     let mut results = Vec::with_capacity(changes.len());
     for change in changes {

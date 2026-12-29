@@ -26,7 +26,7 @@ export function HoursSheet({ windows, onSave, onClose }: HoursProps) {
 
   return (
     <SheetForm
-      title="Jam kerja"
+      title="Jam aktif"
       check={() => weekProblem(week)}
       save={() => onSave(toWindows(week))}
       onClose={onClose}
@@ -122,7 +122,7 @@ export function BusySheet({ group: initial, onSave, onClose }: BusyProps) {
   function check() {
     if (!group.label.trim()) return "Isi namanya dulu.";
     if (group.days.length === 0) return "Pilih minimal satu hari.";
-    return rangeProblem([group]);
+    return rangeProblem(group);
   }
 
   return (

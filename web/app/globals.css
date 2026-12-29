@@ -94,7 +94,7 @@
     border-color: var(--text-2);
   }
 
-  &:is([type="time"], [type="datetime-local"]) {
+  &:is([type="time"], [type="date"], [type="datetime-local"]) {
     appearance: none;
   }
 
@@ -332,6 +332,19 @@
 
 .island[data-shape="login"] {
   overflow-y: auto;
+}
+
+.island .sheet {
+  margin: 0;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  background: var(--bg);
+  border-radius: 22px;
+}
+
+.island .sheet::backdrop {
+  background: transparent;
 }
 
 .island * {

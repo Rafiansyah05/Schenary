@@ -29,7 +29,8 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Jangan membalas dengan kode 502 atau 504, karena Cloudflare menggantinya dengan halamannya sendiri. Pakai 503.
 - Kalau jawaban AI ditolak saat ada pertanyaan tertunda, `services::messages::handle` menutup pertanyaan itu lalu membaca ulang pesannya.
 - `domain/` tidak menyentuh database atau jaringan. Waktu sekarang selalu dikirim sebagai parameter.
-- Simpan UTC, tampilkan WIB.
+- Simpan UTC, tampilkan waktu setempat. Zona pemilik ada di `settings.timezone`, dibaca lewat `AppState::now` dan dikirim sebagai `Local` (`domain/time.rs`). Jangan menulis `Asia/Jakarta` atau `+07:00` di kode selain `DEFAULT_ZONE`.
+- Web dan pulau memakai zona perangkat (`web/lib/time.ts`). `web/lib/zone.ts` melapor ke `PUT /v1/timezone` hanya saat zona perangkat itu berubah, jadi perangkat yang terakhir pindah yang menang.
 - Setiap perubahan tugas, jadwal, atau pengaturan dimulai dengan `services::plan::begin`, yang mengambil kunci antrean per pemilik.
 - Transaksi itu ditutup dengan `services::plan::commit`, yang menyusun ulang antrean pengingat. Jangan memakai `tx.commit()` langsung.
 - `api/src/worker.rs` berjalan tiap 15 detik: mengirim pengingat dan memindahkan jadwal terlewat.
@@ -58,10 +59,14 @@ Tes database memakai `DATABASE_URL` asli di dalam transaksi yang selalu dibatalk
 - Pulau lebih besar dari Design.md bagian 10 dan punya bentuk terlipat. Ukurannya ada di `Shape::size` di `desktop/src/main.rs`.
 - Pulau punya daftar jadwal per hari, bisa digeser ke tanggal mana pun (`web/components/agenda.tsx`), tidak ada di PRD. Baris yang dipilih tampil di atas bersama tombolnya.
 - Rutinitas (`routines`) membuat tugas biasa untuk 7 hari dengan `routine_id`. Hari baru diisi `services::routines::extend`, dipanggil `plan::keep_up` dari worker. Menghapus satu hari berarti membatalkannya, supaya tidak dibuat ulang.
+- Jam aktif (`work_hours`) boleh lewat tengah malam dan milik hari mulainya. Di luar jam aktif tidak ada jadwal sama sekali, termasuk jam pilihan sendiri. Menggantikan PRD F6.6.
+- `tasks.starts_on` adalah hari pertama tugas boleh dikerjakan. Kalau diisi tanpa deadline, tugas ditaruh di tanggal itu dan aturan H-3 tidak dipakai. `due_at` hanya untuk batas akhir.
+- Pindah zona menggeser rutinitas ke jam setempat yang baru. Janji berjam tetap tidak ikut bergeser.
+- Panel **Rutinitas** dan **Atur** di pulau memakai komponen yang sama dengan web (`routine-list.tsx`, `settings-sections.tsx`), dengan bentuk `login`. `Sheet` memenuhi jendela pulau lewat `.island .sheet`.
 - Rutinitas bulanan memakai `routines.month_day` dengan `weekdays` kosong, dan tugasnya dibuat sampai 31 hari ke depan. Tanggal yang tidak ada di bulan itu jatuh di hari terakhirnya. Rutinitas tahunan belum ada.
 - Suara balasan memakai `id-ID-Gadis:DragonHDLatestNeural`, bukan `id-ID-GadisNeural`. Suara HD mengabaikan nada, jadi pengaturan Nada tidak ditampilkan.
 - Tugas ditempatkan mulai besok sampai H-3 sebelum deadline (`Planner::preferred`). Kalau tidak muat, dicari dari hari ini sampai deadline, lalu tugas lain yang jamnya bebas digeser tanpa bertanya. Tugas berjam tetap tidak pernah digeser, dan batas harian tetap berlaku. Menggantikan PRD F6.3 dan F6.5.
 - Jadwal terlewat langsung dipindah tanpa tenggang 15 menit (PRD F7), dan blok `missed` tidak dikirim ke tampilan.
-- Kuning untuk jadwal terlewat hanya muncul di hari deadline (`planner::is_last_chance`).
+- Kuning hanya muncul setelah deadline benar-benar lewat (`planner::is_overdue`).
 - Form ubah tugas (`web/components/task-form.tsx`) dipakai bersama oleh web dan pulau.
 - Web Push ditulis sendiri di `api/src/push.rs`, bukan crate `web-push`.

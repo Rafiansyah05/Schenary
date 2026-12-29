@@ -3,7 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { messageOf } from "@/lib/api";
 import { deleteTask, saveTask } from "@/lib/data";
-import { fromInput, isPast, toInput } from "@/lib/time";
+import { dayOf, fromInput, isPast, toInput } from "@/lib/time";
 import type { Task } from "@/lib/types";
 
 const PRIORITIES = [
@@ -17,6 +17,12 @@ function scheduleProblem(start: string | null, due: string | null, minutes: numb
   if (isPast(start)) return "Jam mulainya sudah lewat.";
   const late = due && Date.parse(start) + minutes * 60_000 > Date.parse(due);
   return late ? "Jadwalnya melewati deadline. Majukan jamnya atau ubah deadline." : null;
+}
+
+function firstDayProblem(first: string | null, start: string | null, due: string | null) {
+  if (!first) return null;
+  if (due && dayOf(due) < first) return "Tanggal mulainya setelah deadline.";
+  return start && dayOf(start) < first ? "Jadwalnya masih sebelum tanggal mulai. Ubah juga jadwal mulainya." : null;
 }
 
 type Props = { task: Task; onClose: () => void };
@@ -35,8 +41,12 @@ export function TaskForm({ task, onClose }: Props) {
     const moved = start !== planned;
     const fixed_start = fromInput(start);
     const due_at = routine ? null : fromInput(String(form.get("due")));
+    const starts_on = String(form.get("first") ?? "") || null;
+    const delayed = !routine && starts_on !== (task.starts_on ?? null);
     const duration_min = Number(form.get("duration"));
-    const problem = moved ? scheduleProblem(fixed_start, due_at, duration_min) : null;
+    const problem =
+      (moved ? scheduleProblem(fixed_start, due_at, duration_min) : null) ??
+      firstDayProblem(starts_on, delayed ? (moved ? fixed_start : task.fixed_start) : null, due_at);
     setError(problem);
     if (problem) return;
     setSaving(true);
@@ -45,6 +55,7 @@ export function TaskForm({ task, onClose }: Props) {
         title: String(form.get("title")),
         ...(!routine && { due_at }),
         ...(moved && { fixed_start }),
+        ...(delayed && { starts_on }),
         duration_min,
         priority: Number(form.get("priority")),
       });
@@ -68,7 +79,7 @@ export function TaskForm({ task, onClose }: Props) {
     <form onSubmit={onSubmit} className="flex min-h-0 grow flex-col">
       <div className="flex min-h-0 grow flex-col gap-4 overflow-y-auto px-5 pt-3 pb-1">
         {routine && (
-          <p className="text-ink-2">Perubahan ini hanya untuk satu hari. Untuk semua hari, buka Tugas lalu Rutinitas.</p>
+          <p className="text-ink-2">Perubahan ini hanya untuk satu hari. Untuk semua hari, ubah di Rutinitas.</p>
         )}
         <label className="flex flex-col gap-1.5 text-[13px] text-ink-2">
           Judul
@@ -86,6 +97,12 @@ export function TaskForm({ task, onClose }: Props) {
             </label>
           )}
         </div>
+        {!routine && (
+          <label className="flex flex-col gap-1.5 text-[13px] text-ink-2">
+            Baru dimulai tanggal (opsional)
+            <input name="first" type="date" className="field tabular" defaultValue={task.starts_on ?? ""} />
+          </label>
+        )}
         <label className="flex flex-col gap-1.5 text-[13px] text-ink-2">
           Durasi (menit)
           <input

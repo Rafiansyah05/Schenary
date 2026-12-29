@@ -98,6 +98,7 @@ export const api = {
   actOnBlock: (id: string, action: BlockAction) => request<Answer>(`/v1/blocks/${id}/${action}`, "POST"),
   settings: () => request<Settings>("/v1/settings"),
   saveSettings: (settings: SettingsInput) => request<Answer>("/v1/settings", "PUT", settings),
+  saveZone: (timezone: string) => request<void>("/v1/timezone", "PUT", { timezone }),
   usage: () => request<Usage>("/v1/usage"),
   subscribe: (subscription: PushSubscriptionJSON) =>
     request<void>("/v1/push/subscriptions", "POST", subscription),

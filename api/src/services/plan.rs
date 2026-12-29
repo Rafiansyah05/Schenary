@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use sqlx::{Acquire, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -13,6 +12,8 @@ use crate::{
         planner::{Choice, Planner, Results, is_open},
         reply::{self, Outcome},
         routine,
+        scheduler::Problem,
+        time::{Local, day_in},
     },
     error::AppError,
 };
@@ -43,7 +44,7 @@ pub async fn begin<'a>(
 pub async fn commit(
     mut tx: Transaction<'_, Postgres>,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<()> {
     reminders::sync(&mut tx, owner, now).await?;
     tx.commit().await
@@ -52,7 +53,7 @@ pub async fn commit(
 pub async fn replan(
     conn: &mut PgConnection,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
     release: impl FnOnce(&mut Planner),
 ) -> sqlx::Result<Plan> {
     let mut planner = db::plan::load(conn, owner, now).await?;
@@ -102,37 +103,44 @@ pub async fn change(
     owner: Uuid,
     before: &Task,
     patch: &TaskPatch,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Task, AppError> {
-    let patch = within_day(before, patch);
+    let patch = follow_start(before, patch, now);
     let after = db::tasks::patch(conn, owner, before.id, &patch)
         .await?
         .ok_or(AppError::NotFound)?;
     match after.status {
-        TaskStatus::Done => db::plan::close_task(conn, owner, after.id, Some(now)).await?,
+        TaskStatus::Done => db::plan::close_task(conn, owner, after.id, Some(now.to_utc())).await?,
         TaskStatus::Cancelled => db::plan::close_task(conn, owner, after.id, None).await?,
         TaskStatus::Active => {}
     }
     Ok(after)
 }
 
-fn within_day(before: &Task, patch: &TaskPatch) -> TaskPatch {
+fn follow_start(before: &Task, patch: &TaskPatch, now: Local) -> TaskPatch {
+    let zone = now.timezone();
     let starts_at = patch.fixed_start.unwrap_or(before.fixed_start);
     let minutes = patch.duration_min.unwrap_or(before.duration_min);
     let due_at = match (before.routine_id, starts_at) {
         (None, _) => patch.due_at,
         (Some(_), None) => None,
-        (Some(_), Some(starts_at)) => Some(Some(routine::due_at(starts_at, minutes))),
+        (Some(_), Some(starts_at)) => Some(Some(routine::due_at(starts_at, minutes, zone))),
     };
+    let moved_to = before
+        .starts_on
+        .and(patch.fixed_start.flatten())
+        .map(|start| Some(day_in(start, zone)));
     TaskPatch {
         due_at,
+        starts_on: patch.starts_on.or(moved_to),
         ..patch.clone()
     }
 }
 
 pub fn release_changed(planner: &mut Planner, before: &Task, after: &Task) {
-    let retimed =
-        before.fixed_start != after.fixed_start || before.duration_min != after.duration_min;
+    let retimed = before.fixed_start != after.fixed_start
+        || before.starts_on != after.starts_on
+        || before.duration_min != after.duration_min;
     let overdue = before.due_at != after.due_at
         && after
             .due_at
@@ -147,7 +155,7 @@ pub async fn update(
     owner: Uuid,
     id: Uuid,
     patch: &TaskPatch,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Answer, AppError> {
     let mut tx = begin(conn, owner).await?;
     let before = db::tasks::find(&mut tx, owner, id)
@@ -158,6 +166,13 @@ pub async fn update(
         release_changed(planner, &before, &after);
     })
     .await?;
+    let outside = matches!(
+        plan.results.get(&after.id),
+        Some(Err(Problem::Outside { .. }))
+    );
+    if outside && patch.fixed_start.flatten().is_some() {
+        return Err(AppError::Invalid(reply::OUTSIDE_HOURS));
+    }
     commit(tx, owner, now).await?;
     let changed = [(Outcome::of(patch.status), after)];
     let text = plan.tell(vec![reply::compose(&changed, &plan.results, now)]);
@@ -168,7 +183,7 @@ pub async fn remove(
     conn: &mut PgConnection,
     owner: Uuid,
     id: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<(), AppError> {
     let mut tx = begin(conn, owner).await?;
     let task = db::tasks::find(&mut tx, owner, id)
@@ -190,7 +205,7 @@ pub async fn arrange(
     owner: Uuid,
     id: Uuid,
     choice: Choice,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Answer, AppError> {
     let mut tx = begin(conn, owner).await?;
     let mut planner = db::plan::load(&mut tx, owner, now).await?;
@@ -204,6 +219,10 @@ pub async fn arrange(
     if choice == Choice::AnyTime {
         let patch = TaskPatch {
             fixed_start: Some(None),
+            starts_on: task
+                .starts_on
+                .or(task.fixed_start.map(|start| day_in(start, now.timezone())))
+                .map(Some),
             ..TaskPatch::default()
         };
         db::tasks::patch(&mut tx, owner, id, &patch).await?;
@@ -225,7 +244,7 @@ pub async fn act(
     owner: Uuid,
     block_id: Uuid,
     action: BlockAction,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Answer, AppError> {
     let mut tx = begin(conn, owner).await?;
     let open = db::plan::open(&mut tx, owner).await?;
@@ -245,7 +264,7 @@ pub async fn act(
 pub async fn keep_up(
     conn: &mut PgConnection,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<Option<Vec<Task>>> {
     let behind = db::routines::is_behind(conn, owner, now).await?;
     if !behind && !db::plan::has_missed(conn, owner, now).await? {
@@ -275,7 +294,7 @@ pub async fn act_on_active(
     conn: &mut PgConnection,
     owner: Uuid,
     action: BlockAction,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<String, AppError> {
     let planner = db::plan::load(conn, owner, now).await?;
     let Some(block) = planner.active() else {
@@ -309,7 +328,7 @@ async fn done(
     owner: Uuid,
     block: &Block,
     open: &[Block],
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<String, AppError> {
     db::plan::set_status(conn, owner, block.id, BlockStatus::Done).await?;
     let next = open
@@ -331,7 +350,7 @@ async fn snooze(
     conn: &mut PgConnection,
     owner: Uuid,
     block: &Block,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<String, AppError> {
     if block.snooze_count >= MAX_SNOOZE {
         return Err(AppError::Invalid(

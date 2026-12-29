@@ -6,7 +6,7 @@ export function BlockState({ block }: { block: Block }) {
     return (
       <span className="flex items-center gap-1 text-warning">
         <LateIcon />
-        Terlewat, hari terakhir
+        Lewat deadline
       </span>
     );
   }

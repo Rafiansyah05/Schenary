@@ -8,6 +8,7 @@ aes-gcm = "0.11.1"
 axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.46", features = ["serde"] }
+chrono-tz = { version = "0.10", features = ["serde"] }
 dotenvy = "0.15.7"
 futures-util = { version = "0.3.34", default-features = false, features = ["alloc", "async-await"] }
 getrandom = "0.4.4"

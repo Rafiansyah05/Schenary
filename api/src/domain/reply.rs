@@ -5,7 +5,7 @@ use super::{
     planner::{Arrangement, Results},
     routine::Routine,
     scheduler::{Placement, Problem, Span},
-    time::{clock, date, moment, range, weekday_name, wib},
+    time::{Local, clock, date, moment, near_day, range, weekday_name},
 };
 
 pub const EMPTY_SCHEDULE: &str = "Belum ada jadwal.";
@@ -13,6 +13,7 @@ pub const NOT_UNDERSTOOD: &str = "Aku belum nangkep tugasnya. Coba tulis lagi, y
 pub const NOT_HEARD: &str = "Suaramu belum kedengeran jelas. Rekam lagi, ya.";
 pub const NOTHING_ACTIVE: &str = "Nggak ada yang lagi jalan.";
 pub const MISSED_WITHOUT_ROOM: &str = "Terlewat dan belum dapat jadwal baru.";
+pub const OUTSIDE_HOURS: &str = "Jamnya di luar jam aktifmu. Pilih jam lain atau ubah jam aktif.";
 pub const ROOM_AGAIN: &str = "Sekarang sudah ada waktu kosong";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +49,7 @@ pub fn mode_changed(mode: MsgMode) -> &'static str {
     }
 }
 
-pub fn compose(changed: &[(Outcome, Task)], results: &Results, now: DateTime<Utc>) -> String {
+pub fn compose(changed: &[(Outcome, Task)], results: &Results, now: Local) -> String {
     let created: Vec<&Task> = changed
         .iter()
         .filter(|(outcome, _)| *outcome == Outcome::Created)
@@ -77,11 +78,11 @@ pub fn compose(changed: &[(Outcome, Task)], results: &Results, now: DateTime<Utc
     }
 }
 
-pub fn problem(problem: &Problem, task: &Task, now: DateTime<Utc>) -> String {
+pub fn problem(problem: &Problem, task: &Task, now: Local) -> String {
     let day = task
         .routine_id
-        .and(task.due_at)
-        .map(|due| format!(" pada {}", date(due)))
+        .and(task.starts_on)
+        .map(|day| format!(" pada {}", date(day, now)))
         .unwrap_or_default();
     match (problem, task.due_at) {
         (Problem::Deadline, Some(due)) => {
@@ -90,12 +91,18 @@ pub fn problem(problem: &Problem, task: &Task, now: DateTime<Utc>) -> String {
         (Problem::Deadline | Problem::NoRoom, _) => {
             format!("belum ada waktu kosong yang cukup{day}")
         }
+        (Problem::Outside { hours }, _) if hours.is_empty() => {
+            format!("harinya di luar hari aktifmu{day}")
+        }
+        (Problem::Outside { hours }, _) => {
+            format!("jamnya di luar jam aktifmu ({}){day}", join(hours.clone()))
+        }
         (Problem::Past, _) => format!("jam mulainya udah lewat{day}"),
         (Problem::Conflict { with, .. }, _) => format!("jamnya bentrok sama {with}{day}"),
     }
 }
 
-pub fn arranged(title: &str, arrangement: &Arrangement, now: DateTime<Utc>) -> String {
+pub fn arranged(title: &str, arrangement: &Arrangement, now: Local) -> String {
     let mut text = format!(
         "{title} {}.{}",
         scheduled(&arrangement.placement, now),
@@ -108,7 +115,7 @@ pub fn arranged(title: &str, arrangement: &Arrangement, now: DateTime<Utc>) -> S
     text
 }
 
-pub fn shifted(tasks: &[(String, DateTime<Utc>)], now: DateTime<Utc>) -> Option<String> {
+pub fn shifted(tasks: &[(String, DateTime<Utc>)], now: Local) -> Option<String> {
     let moved = tasks
         .iter()
         .map(|(title, starts_at)| format!("{title} ke {}", moment(*starts_at, now)))
@@ -121,7 +128,7 @@ pub fn routine_saved(
     routine: &Routine,
     first: Option<DateTime<Utc>>,
     blocked: &[String],
-    now: DateTime<Utc>,
+    now: Local,
 ) -> String {
     let verb = match note {
         RoutineNote::Updated(_) => "udah kuubah",
@@ -153,26 +160,26 @@ pub fn routine_stopped(title: &str) -> String {
     format!("Rutinitas {title} udah kustop.")
 }
 
-pub fn block_done(title: &str, next: Option<DateTime<Utc>>, now: DateTime<Utc>) -> String {
+pub fn block_done(title: &str, next: Option<DateTime<Utc>>, now: Local) -> String {
     match next {
         Some(next) => format!("Sesi {title} beres, lanjut {}.", moment(next, now)),
         None => format!("{title} beres."),
     }
 }
 
-pub fn postponed(title: &str, starts_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+pub fn postponed(title: &str, starts_at: DateTime<Utc>, now: Local) -> String {
     format!("{title} kumundurin ke {}.", moment(starts_at, now))
 }
 
-pub fn reminder(starts_at: DateTime<Utc>, ends_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let seconds = (starts_at - now).num_seconds();
+pub fn reminder(starts_at: DateTime<Utc>, ends_at: DateTime<Utc>, now: Local) -> String {
+    let seconds = (starts_at - now.to_utc()).num_seconds();
     if seconds > 60 {
         let minutes = (seconds + 59) / 60;
-        format!("Mulai {minutes} menit lagi, {}.", clock(starts_at))
+        format!("Mulai {minutes} menit lagi, {}.", clock(starts_at, now))
     } else if seconds > -240 {
-        format!("Waktunya mulai, sampai {}.", clock(ends_at))
+        format!("Waktunya mulai, sampai {}.", clock(ends_at, now))
     } else {
-        format!("Belum dimulai. Jadwalnya {}.", clock(starts_at))
+        format!("Belum dimulai. Jadwalnya {}.", clock(starts_at, now))
     }
 }
 
@@ -183,18 +190,13 @@ pub fn settings_saved(stuck: usize) -> String {
     }
 }
 
-pub fn agenda(blocks: &[&Block], now: DateTime<Utc>) -> String {
-    let Some(first) = blocks.first() else {
+pub fn agenda(day: &str, blocks: &[&Block], now: Local) -> String {
+    if blocks.is_empty() {
         return EMPTY_SCHEDULE.to_owned();
-    };
-    let day = if wib(first.starts_at).date_naive() == wib(now).date_naive() {
-        "Hari ini"
-    } else {
-        "Besok"
-    };
+    }
     let items = blocks
         .iter()
-        .map(|block| format!("{} {}", clock(block.starts_at), block.title))
+        .map(|block| format!("{} {}", clock(block.starts_at, now), block.title))
         .collect();
     format!("{day}: {}.", join(items))
 }
@@ -221,7 +223,7 @@ fn repeats(routine: &Routine) -> String {
     format!("tiap {}", join(names))
 }
 
-fn noted(task: &Task, verb: &str, results: &Results, now: DateTime<Utc>) -> String {
+fn noted(task: &Task, verb: &str, results: &Results, now: Local) -> String {
     let title = &task.title;
     match results.get(&task.id) {
         None => format!("{title} {verb}{}.", timing(task, now)),
@@ -235,7 +237,7 @@ fn noted(task: &Task, verb: &str, results: &Results, now: DateTime<Utc>) -> Stri
     }
 }
 
-fn many(tasks: &[&Task], results: &Results, now: DateTime<Utc>) -> Vec<String> {
+fn many(tasks: &[&Task], results: &Results, now: Local) -> Vec<String> {
     let mut placed = Vec::new();
     let mut noted_only = Vec::new();
     let mut failed = Vec::new();
@@ -263,7 +265,7 @@ fn many(tasks: &[&Task], results: &Results, now: DateTime<Utc>) -> Vec<String> {
     sentences
 }
 
-fn scheduled(placement: &Placement, now: DateTime<Utc>) -> String {
+fn scheduled(placement: &Placement, now: Local) -> String {
     match placement.spans.as_slice() {
         [Span { starts_at, ends_at }] => {
             format!("kujadwalin {}", range(*starts_at, *ends_at, now))
@@ -285,23 +287,20 @@ fn limit_note(placement: &Placement) -> &'static str {
     }
 }
 
-fn deadline(task: &Task, now: DateTime<Utc>) -> String {
+fn deadline(task: &Task, now: Local) -> String {
     task.due_at
         .map(|due| format!(", deadline {}", moment(due, now)))
         .unwrap_or_default()
 }
 
-fn timing(task: &Task, now: DateTime<Utc>) -> String {
-    match (task.fixed_start, task.due_at) {
-        (Some(start), Some(due)) => format!(
-            ", mulai {}, deadline {}",
-            moment(start, now),
-            moment(due, now)
-        ),
-        (Some(start), None) => format!(", mulai {}", moment(start, now)),
-        (None, Some(due)) => format!(", deadline {}", moment(due, now)),
-        (None, None) => String::new(),
-    }
+fn timing(task: &Task, now: Local) -> String {
+    let start = task
+        .fixed_start
+        .map(|start| moment(start, now))
+        .or_else(|| task.starts_on.map(|day| near_day(day, now)))
+        .map(|start| format!(", mulai {start}"))
+        .unwrap_or_default();
+    format!("{start}{}", deadline(task, now))
 }
 
 fn join(items: Vec<String>) -> String {
@@ -318,7 +317,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::domain::model::TaskStatus;
+    use crate::domain::{model::TaskStatus, time::wib};
 
     fn task(title: &str, due: Option<&str>) -> Task {
         Task {
@@ -334,11 +333,12 @@ mod tests {
             completed_at: None,
             scheduled_at: None,
             routine_id: None,
+            starts_on: None,
         }
     }
 
-    fn now() -> DateTime<Utc> {
-        "2026-12-23T07:00:00Z".parse().unwrap()
+    fn now() -> Local {
+        wib("2026-12-23T07:00:00Z".parse().unwrap())
     }
 
     #[test]
@@ -350,6 +350,23 @@ mod tests {
         assert_eq!(
             compose(&results, &Results::new(), now()),
             "Laporan udah kucatat, deadline besok 23.59."
+        );
+    }
+
+    #[test]
+    fn tanggal_mulai_tidak_disebut_deadline() {
+        let mut event = task("Meet", None);
+        event.starts_on = "2027-01-09".parse().ok();
+        assert_eq!(
+            compose(&[(Outcome::Created, event.clone())], &Results::new(), now()),
+            "Meet udah kucatat, mulai Sabtu, 9 Jan."
+        );
+        let outside = Problem::Outside {
+            hours: vec!["13.00 sampai 01.00".to_owned()],
+        };
+        assert_eq!(
+            problem(&outside, &event, now()),
+            "jamnya di luar jam aktifmu (13.00 sampai 01.00)"
         );
     }
 

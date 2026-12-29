@@ -95,3 +95,15 @@ Semua tahap sudah ditulis. Berikutnya: uji harian dengan akun, suara, dan HP asl
 - Belum diuji: DeepSeek asli untuk rutinitas bulanan, dan apakah suara HD masuk jatah gratis Azure.
 
 CI/CD: setiap push ke `main` yang mengubah `api` memasang API sendiri lewat langkah `deploy` di `.github/workflows/api.yml`. Token Coolify hangus sekitar 25 Desember 2027.
+
+## Jam aktif, tanggal mulai, dan zona waktu (29 Desember 2026)
+
+- Jam aktif bisa lewat tengah malam, misalnya 13.00 sampai 01.00. Di luar itu semua jadwal ditolak.
+- Tugas punya tanggal mulai yang terpisah dari deadline, bisa diisi lewat pesan, VN, dan form.
+- Rutinitas punya pilihan Harian, Mingguan, dan Bulanan.
+- Pulau punya panel Rutinitas dan Atur, dan form tugasnya memuat tanggal mulai.
+- Tugas dengan deadline 23.59 tidak lagi disebut terlewat sejak pukul 00.00 hari itu.
+- Zona waktu mengikuti perangkat, misalnya WIB ke WITA.
+- Skema: `supabase/migrations/0004_active_hours_and_start_dates.sql`, diterapkan ke Supabase asli pada 29 Desember 2026.
+- Tes: 92 tes unit, 48 tes integrasi, dan 16 langkah browser baru.
+- Belum diuji: DeepSeek asli dengan instruksi baru, pulau di Windows, dan pindah zona di HP sungguhan.

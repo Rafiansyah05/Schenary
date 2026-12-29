@@ -10,8 +10,7 @@ import { Failure, Skeleton } from "./feedback";
 import { RoutineSheet } from "./routine-sheet";
 
 function repeats({ month_day, weekdays }: Routine) {
-  if (month_day) return `Tiap tanggal ${month_day}`;
-  return weekdays.length === 7 ? "Tiap hari" : showDays(weekdays);
+  return month_day ? `Tiap tanggal ${month_day}` : showDays(weekdays);
 }
 
 export function RoutineList() {
@@ -23,7 +22,7 @@ export function RoutineList() {
       {error && <Failure message={error} onRetry={routinesData.refresh} />}
       {!routines && !error && <Skeleton label="Memuat rutinitas" />}
       {routines?.length === 0 && (
-        <p className="py-6 text-ink-2">Belum ada rutinitas. Contoh: olahraga tiap Senin jam 6 pagi, atau bayar langganan tiap tanggal 25.</p>
+        <p className="py-6 text-ink-2">Belum ada rutinitas. Contoh: olahraga tiap Senin jam 4 sore, atau bayar langganan tiap tanggal 25.</p>
       )}
       {routines && routines.length > 0 && (
         <ul className="mb-4 flex flex-col gap-3">

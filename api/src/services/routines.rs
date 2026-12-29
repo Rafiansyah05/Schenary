@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -12,6 +11,8 @@ use crate::{
         model::{MsgMode, TaskPatch, TaskStatus},
         reply::{self, RoutineNote},
         routine::{Routine, RoutineInput},
+        scheduler::Problem,
+        time::Local,
     },
     error::AppError,
 };
@@ -23,11 +24,14 @@ pub async fn save(
     owner: Uuid,
     id: Option<Uuid>,
     input: RoutineInput,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<Answer, AppError> {
     let mut tx = begin(conn, owner).await?;
     let note = store(&mut tx, owner, id, input, now).await?;
     let plan = replan(&mut tx, owner, now, |_| {}).await?;
+    if never_active(&note, &plan) {
+        return Err(AppError::Invalid(reply::OUTSIDE_HOURS));
+    }
     commit(tx, owner, now).await?;
     Ok(Answer::text(
         plan.tell(vec![describe(&note, &plan, now)]),
@@ -39,7 +43,7 @@ pub async fn remove(
     conn: &mut PgConnection,
     owner: Uuid,
     id: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<(), AppError> {
     let mut tx = begin(conn, owner).await?;
     stop(&mut tx, owner, id, now).await?;
@@ -53,7 +57,7 @@ pub async fn store(
     owner: Uuid,
     id: Option<Uuid>,
     input: RoutineInput,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<RoutineNote, AppError> {
     let input = input.checked().map_err(AppError::Invalid)?;
     let note = match id {
@@ -79,7 +83,7 @@ pub async fn stop(
     conn: &mut PgConnection,
     owner: Uuid,
     id: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<RoutineNote, AppError> {
     db::routines::clear_coming(conn, owner, id, now).await?;
     let cancelled = TaskPatch::status(TaskStatus::Cancelled);
@@ -93,7 +97,7 @@ pub async fn stop(
         .ok_or(AppError::RoutineNotFound)
 }
 
-pub async fn extend(conn: &mut PgConnection, owner: Uuid, now: DateTime<Utc>) -> sqlx::Result<()> {
+pub async fn extend(conn: &mut PgConnection, owner: Uuid, now: Local) -> sqlx::Result<()> {
     db::routines::expire(conn, owner, now).await?;
     let coming: Vec<_> = db::routines::list(conn, owner)
         .await?
@@ -108,7 +112,19 @@ pub async fn extend(conn: &mut PgConnection, owner: Uuid, now: DateTime<Utc>) ->
     db::routines::fill(conn, owner, &coming, now).await
 }
 
-pub fn describe(note: &RoutineNote, plan: &Plan, now: DateTime<Utc>) -> String {
+fn never_active(note: &RoutineNote, plan: &Plan) -> bool {
+    let (RoutineNote::Created(routine) | RoutineNote::Updated(routine)) = note else {
+        return false;
+    };
+    let mut results = plan
+        .planner
+        .occurrences(routine.id)
+        .filter_map(|task| plan.results.get(&task.id))
+        .peekable();
+    results.peek().is_some() && results.all(|result| matches!(result, Err(Problem::Outside { .. })))
+}
+
+pub fn describe(note: &RoutineNote, plan: &Plan, now: Local) -> String {
     let plan::Plan { planner, results } = plan;
     match note {
         RoutineNote::Stopped(title) => reply::routine_stopped(title),

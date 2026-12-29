@@ -6,6 +6,7 @@ use schenary_api::{
         planner::Choice,
         scheduler::{BusyWindow, WorkWindow},
         settings::{Quiet, Settings, Voice},
+        time::{DEFAULT_ZONE, Local},
     },
     error::AppError,
     services::{
@@ -22,6 +23,14 @@ use crate::{database::begin, support::FakeAi};
 
 pub fn at(value: &str) -> DateTime<Utc> {
     format!("2026-12-{value}:00+07:00").parse().unwrap()
+}
+
+pub fn wib(at: DateTime<Utc>) -> Local {
+    at.with_timezone(&DEFAULT_ZONE)
+}
+
+pub fn here(value: &str) -> Local {
+    wib(at(value))
 }
 
 pub fn hours(max_daily_min: i32) -> Settings {
@@ -56,7 +65,7 @@ pub async fn add(
     db::tasks::insert(conn, owner, &task).await.unwrap()
 }
 
-pub async fn say(conn: &mut PgConnection, owner: Uuid, reply: &str, now: DateTime<Utc>) -> Answer {
+pub async fn say(conn: &mut PgConnection, owner: Uuid, reply: &str, now: Local) -> Answer {
     let (_, ai) = FakeAi::start(&[reply]).await;
     handle(conn, &ai, owner, "kalimat bebas", MsgMode::Text, now)
         .await
@@ -79,7 +88,7 @@ async fn starts(conn: &mut PgConnection, owner: Uuid) -> Vec<(String, DateTime<U
 #[ignore = "butuh DATABASE_URL"]
 async fn tidak_menjadwalkan_sebelum_pengaturan_awal_selesai() {
     let (mut tx, owner) = begin().await;
-    let now = at("22T08:00");
+    let now = here("22T08:00");
     let created = r#"{"items":[{"action":"new","title":"Laporan","duration_min":60}]}"#;
     let answer = say(&mut tx, owner, created, now).await;
     assert_eq!(answer.reply, "Laporan udah kucatat.");
@@ -99,7 +108,7 @@ async fn tidak_menjadwalkan_sebelum_pengaturan_awal_selesai() {
 #[ignore = "butuh DATABASE_URL"]
 async fn kalimat_besok_sore_terjadwal_dan_deadline_baru_tidak_dobel() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
+    let now = here("23T08:00");
     settings::save(&mut tx, owner, &hours(300), now)
         .await
         .unwrap();
@@ -132,7 +141,7 @@ async fn kalimat_besok_sore_terjadwal_dan_deadline_baru_tidak_dobel() {
 #[ignore = "butuh DATABASE_URL"]
 async fn batas_harian_penuh_masuk_hari_kerja_berikutnya() {
     let (mut tx, owner) = begin().await;
-    let now = at("24T08:00");
+    let now = here("24T08:00");
     settings::save(&mut tx, owner, &hours(120), now)
         .await
         .unwrap();
@@ -155,14 +164,14 @@ async fn batas_harian_penuh_masuk_hari_kerja_berikutnya() {
 #[ignore = "butuh DATABASE_URL"]
 async fn mendesak_menggeser_yang_longgar_tanpa_bertanya() {
     let (mut tx, owner) = begin().await;
-    let before = at("22T08:00");
+    let before = here("22T08:00");
     settings::save(&mut tx, owner, &hours(120), before)
         .await
         .unwrap();
     let relaxed = r#"{"items":[{"action":"new","title":"Santai","duration_min":120}]}"#;
     say(&mut tx, owner, relaxed, before).await;
     let urgent = r#"{"items":[{"action":"new","title":"Mendesak","duration_min":60,"due_at":"2026-12-23T17:00:00+07:00"}]}"#;
-    let answer = say(&mut tx, owner, urgent, at("23T08:00")).await;
+    let answer = say(&mut tx, owner, urgent, here("23T08:00")).await;
     assert_eq!(
         answer.reply,
         "Mendesak kujadwalin hari ini 09.00 sampai 10.00, deadline hari ini 17.00. Kugeser: Santai ke besok 09.00."
@@ -182,7 +191,7 @@ async fn mendesak_menggeser_yang_longgar_tanpa_bertanya() {
 #[ignore = "butuh DATABASE_URL"]
 async fn tidak_muat_ditawari_pilihan_lalu_dijalankan() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
+    let now = here("23T08:00");
     settings::save(&mut tx, owner, &hours(120), now)
         .await
         .unwrap();
@@ -214,7 +223,7 @@ async fn tidak_muat_ditawari_pilihan_lalu_dijalankan() {
 #[ignore = "butuh DATABASE_URL"]
 async fn selesai_menutup_sesi_lalu_tugas_tanpa_memakai_ai() {
     let (mut tx, owner) = begin().await;
-    let now = at("22T08:00");
+    let now = here("22T08:00");
     add(&mut tx, owner, "Skripsi", 200, None).await;
     settings::save(&mut tx, owner, &hours(120), now)
         .await
@@ -232,7 +241,7 @@ async fn selesai_menutup_sesi_lalu_tugas_tanpa_memakai_ai() {
         owner,
         "selesai",
         MsgMode::Text,
-        at("23T09:30"),
+        here("23T09:30"),
     )
     .await
     .unwrap();
@@ -243,7 +252,7 @@ async fn selesai_menutup_sesi_lalu_tugas_tanpa_memakai_ai() {
         owner,
         "udah beres",
         MsgMode::Text,
-        at("24T09:30"),
+        here("24T09:30"),
     )
     .await
     .unwrap();
@@ -260,7 +269,7 @@ async fn selesai_menutup_sesi_lalu_tugas_tanpa_memakai_ai() {
 #[ignore = "butuh DATABASE_URL"]
 async fn kerjakan_hanya_satu_dan_tunda_paling_banyak_dua_kali() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
+    let now = here("23T08:00");
     add(&mut tx, owner, "A", 60, Some("23T17:00")).await;
     add(&mut tx, owner, "B", 60, Some("23T23:59")).await;
     settings::save(&mut tx, owner, &hours(300), now)
@@ -275,7 +284,7 @@ async fn kerjakan_hanya_satu_dan_tunda_paling_banyak_dua_kali() {
     let second = plan::act(&mut tx, owner, b, BlockAction::Start, now).await;
     assert!(matches!(second, Err(AppError::Invalid(_))));
 
-    let later = at("23T09:05");
+    let later = here("23T09:05");
     let moved = plan::act(&mut tx, owner, a, BlockAction::Snooze, later)
         .await
         .unwrap();
@@ -294,7 +303,7 @@ async fn kerjakan_hanya_satu_dan_tunda_paling_banyak_dua_kali() {
 #[ignore = "butuh DATABASE_URL"]
 async fn mengubah_menandai_dan_menghapus_tugas_mengikuti_jadwal() {
     let (mut tx, owner) = begin().await;
-    let now = at("22T08:00");
+    let now = here("22T08:00");
     let task = add(&mut tx, owner, "Esai", 60, None).await;
     let other = add(&mut tx, owner, "Baca", 60, None).await;
     settings::save(&mut tx, owner, &hours(300), now)
@@ -340,13 +349,13 @@ async fn mengubah_menandai_dan_menghapus_tugas_mengikuti_jadwal() {
 
 #[tokio::test]
 #[ignore = "butuh DATABASE_URL"]
-async fn jam_baru_memindahkan_jadwal_tapi_bukan_jam_pilihan_sendiri() {
+async fn jam_sibuk_baru_memindahkan_jadwal_tapi_bukan_jam_pilihan_sendiri() {
     let (mut tx, owner) = begin().await;
-    let now = at("22T08:00");
+    let now = here("22T08:00");
     add(&mut tx, owner, "Bebas", 60, None).await;
     let chosen = NewTask {
         title: "Rapat".to_owned(),
-        fixed_start: Some(at("26T20:00")),
+        fixed_start: Some(at("28T14:00")),
         ..NewTask::default()
     };
     db::tasks::insert(&mut tx, owner, &chosen).await.unwrap();
@@ -366,7 +375,7 @@ async fn jam_baru_memindahkan_jadwal_tapi_bukan_jam_pilihan_sendiri() {
         starts(&mut tx, owner).await,
         [
             ("Bebas".to_owned(), at("23T12:00")),
-            ("Rapat".to_owned(), at("26T20:00"))
+            ("Rapat".to_owned(), at("28T14:00"))
         ]
     );
     let (onboarded, stored) = db::settings::load(&mut tx, owner).await.unwrap();
@@ -374,7 +383,7 @@ async fn jam_baru_memindahkan_jadwal_tapi_bukan_jam_pilihan_sendiri() {
     assert_eq!(stored, changed);
 
     let (fake, ai) = FakeAi::start(&[]).await;
-    let today = at("23T08:00");
+    let today = here("23T08:00");
     let agenda = handle(
         &mut tx,
         &ai,
@@ -401,5 +410,104 @@ async fn jam_baru_memindahkan_jadwal_tapi_bukan_jam_pilihan_sendiri() {
     .await
     .unwrap();
     assert_eq!(week.len(), 2);
+    tx.rollback().await.unwrap();
+}
+
+fn nights() -> Settings {
+    Settings {
+        work_hours: (1..=7)
+            .map(|weekday| WorkWindow {
+                weekday,
+                start_time: "13:00".parse().unwrap(),
+                end_time: "01:00".parse().unwrap(),
+            })
+            .collect(),
+        ..hours(300)
+    }
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn kegiatan_bertanggal_ditaruh_di_harinya_bukan_h_min_tiga() {
+    let (mut tx, owner) = begin().await;
+    let now = here("21T14:00");
+    settings::save(&mut tx, owner, &nights(), now)
+        .await
+        .unwrap();
+    let event = r#"{"items":[{"action":"new","title":"Meet","starts_on":"2026-12-29"}]}"#;
+    let answer = say(&mut tx, owner, event, now).await;
+    assert_eq!(
+        answer.reply,
+        "Meet kujadwalin Selasa, 29 Des 13.00 sampai 14.00."
+    );
+    let dated =
+        r#"{"items":[{"action":"new","title":"Laporan","due_at":"2026-12-29T23:59:00+07:00"}]}"#;
+    let dated = say(&mut tx, owner, dated, now).await;
+    assert_eq!(dated.tasks[0].scheduled_at, Some(at("22T13:00")));
+
+    let moved = TaskPatch {
+        starts_on: Some("2026-12-27".parse().ok()),
+        ..TaskPatch::default()
+    };
+    plan::update(&mut tx, owner, dated.tasks[0].id, &moved, now)
+        .await
+        .unwrap();
+    assert_eq!(
+        starts(&mut tx, owner).await,
+        [
+            ("Laporan".to_owned(), at("27T13:00")),
+            ("Meet".to_owned(), at("29T13:00"))
+        ]
+    );
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn jam_aktif_lewat_tengah_malam_dipakai_dan_di_luarnya_dilepas() {
+    let (mut tx, owner) = begin().await;
+    let now = here("24T00:05");
+    let early = NewTask {
+        title: "Meet".to_owned(),
+        fixed_start: Some(at("29T06:00")),
+        ..NewTask::default()
+    };
+    let early = db::tasks::insert(&mut tx, owner, &early).await.unwrap();
+    let saved = settings::save(&mut tx, owner, &nights(), now)
+        .await
+        .unwrap();
+    assert_eq!(
+        saved.stuck[0].message,
+        "Jamnya di luar jam aktifmu (13.00 sampai 01.00)"
+    );
+    assert_eq!(saved.stuck[0].choices, [Choice::AnyTime]);
+
+    let late = TaskPatch {
+        fixed_start: Some(Some(at("30T00:30"))),
+        duration_min: Some(30),
+        ..TaskPatch::default()
+    };
+    plan::update(&mut tx, owner, early.id, &late, now)
+        .await
+        .unwrap();
+    assert_eq!(starts(&mut tx, owner).await[0].1, at("30T00:30"));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn mengisi_jam_di_luar_jam_aktif_ditolak() {
+    let (mut tx, owner) = begin().await;
+    let now = here("23T14:00");
+    settings::save(&mut tx, owner, &nights(), now)
+        .await
+        .unwrap();
+    let task = add(&mut tx, owner, "Meet", 60, None).await;
+    let outside = TaskPatch {
+        fixed_start: Some(Some(at("29T06:00"))),
+        ..TaskPatch::default()
+    };
+    let refused = plan::update(&mut tx, owner, task.id, &outside, now).await;
+    assert!(matches!(refused, Err(AppError::Invalid(_))));
     tx.rollback().await.unwrap();
 }

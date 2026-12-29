@@ -1,4 +1,4 @@
-use crate::support::FakeAi;
+use crate::{plan::wib, support::FakeAi};
 use schenary_api::ai::{client::ChatMessage, prompt};
 
 #[tokio::test]
@@ -36,7 +36,7 @@ async fn saldo_dolar_dibaca_sekali_lalu_diingat() {
 fn prompt_sistem_selalu_sama_agar_kena_cache() {
     let first = prompt::build(
         "satu",
-        "2026-12-23T07:00:00Z".parse().unwrap(),
+        wib("2026-12-23T07:00:00Z".parse().unwrap()),
         &[],
         &[],
         &[],
@@ -45,7 +45,7 @@ fn prompt_sistem_selalu_sama_agar_kena_cache() {
     );
     let second = prompt::build(
         "dua",
-        "2026-12-25T18:00:00Z".parse().unwrap(),
+        wib("2026-12-25T18:00:00Z".parse().unwrap()),
         &[],
         &[],
         &[],

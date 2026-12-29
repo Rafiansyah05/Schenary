@@ -1,10 +1,10 @@
-use crate::support::FakeAi;
+use crate::{plan::wib, support::FakeAi};
 use chrono::{DateTime, Utc};
 use schenary_api::{
     db::{self, usage::Totals},
     domain::{
         model::{MsgMode, NewTask, TaskPatch, TaskStatus},
-        time::month_start,
+        time::{Local, month_start},
     },
     error::AppError,
     services::messages::handle,
@@ -41,8 +41,8 @@ pub async fn begin() -> (Transaction<'static, Postgres>, Uuid) {
     (tx, owner)
 }
 
-fn now() -> DateTime<Utc> {
-    "2026-12-23T07:00:00Z".parse().unwrap()
+fn now() -> Local {
+    wib("2026-12-23T07:00:00Z".parse().unwrap())
 }
 
 async fn count(conn: &mut PgConnection, owner: Uuid) -> i64 {
@@ -222,7 +222,7 @@ async fn ubah_selesai_aktifkan_dan_hapus() {
     let (mut tx, owner) = begin().await;
     let new = NewTask {
         title: "Esai".to_owned(),
-        due_at: Some(now()),
+        due_at: Some(now().to_utc()),
         ..NewTask::default()
     };
     let task = db::tasks::insert(&mut tx, owner, &new).await.unwrap();

@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use chrono::Utc;
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::{
@@ -29,19 +28,14 @@ pub async fn run(state: AppState) {
 
 async fn prepare(state: &AppState) -> Result<(), AppError> {
     let mut conn = state.pool.acquire().await?;
+    let now = state.now(&mut conn).await?;
     let tx = plan::begin(&mut conn, state.owner).await?;
-    plan::commit(tx, state.owner, Utc::now()).await?;
+    plan::commit(tx, state.owner, now).await?;
     Ok(())
 }
 
 async fn tick(state: &AppState) -> Result<bool, AppError> {
     let mut conn = state.pool.acquire().await?;
-    reminders::tick(
-        &mut conn,
-        &state.push,
-        &state.changes,
-        state.owner,
-        Utc::now(),
-    )
-    .await
+    let now = state.now(&mut conn).await?;
+    reminders::tick(&mut conn, &state.push, &state.changes, state.owner, now).await
 }

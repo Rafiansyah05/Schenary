@@ -11,7 +11,7 @@ import { HoursEditor } from "./hours-editor";
 import { LimitSlider } from "./limit-slider";
 import { Logo } from "./logo";
 
-const STEPS = ["Hari kerja", "Jam kerja", "Batas harian"];
+const STEPS = ["Hari aktif", "Jam aktif", "Batas harian"];
 
 export function Onboarding({ quiet, voice }: Pick<Settings, "quiet" | "voice">) {
   const [step, setStep] = useState(0);
@@ -59,7 +59,7 @@ export function Onboarding({ quiet, voice }: Pick<Settings, "quiet" | "voice">) 
         <div className="flex-1 sm:min-h-64">
           {step === 0 && (
             <DayChips
-              legend="Hari apa saja kamu bekerja?"
+              legend="Hari apa saja kamu beraktivitas?"
               days={week.days}
               onChange={(days) => setWeek({ ...week, days })}
             />

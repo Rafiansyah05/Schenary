@@ -1,6 +1,6 @@
 "use client";
 
-import { type Range, WEEKDAYS, type WeekHours, everyDay, nextRange, rangesOf, sharedRanges } from "@/lib/hours";
+import { type Range, WEEKDAYS, type WeekHours, endsNextDay, everyDay, nextRange, rangesOf, sharedRanges } from "@/lib/hours";
 import { Check } from "./check";
 import { CloseIcon } from "./icons";
 
@@ -48,7 +48,7 @@ function RangeList({ name, ranges, onChange }: RangeListProps) {
   return (
     <div className="flex flex-col gap-2">
       {ranges.map((range, index) => (
-        <div key={index} className="flex items-center gap-2">
+        <div key={index} className="flex items-start gap-2">
           <RangeFields
             name={`${name}, rentang ${index + 1}`}
             range={range}
@@ -81,24 +81,27 @@ type RangeFieldsProps = { name: string; range: Range; onChange: (range: Range) =
 
 export function RangeFields({ name, range, onChange }: RangeFieldsProps) {
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <input
-        type="time"
-        className="field tabular min-w-0"
-        aria-label={`Mulai, ${name}`}
-        value={range.start}
-        onChange={(event) => onChange({ ...range, start: event.target.value })}
-      />
-      <span aria-hidden="true" className="text-ink-2">
-        –
-      </span>
-      <input
-        type="time"
-        className="field tabular min-w-0"
-        aria-label={`Selesai, ${name}`}
-        value={range.end}
-        onChange={(event) => onChange({ ...range, end: event.target.value })}
-      />
+    <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-2">
+        <input
+          type="time"
+          className="field tabular min-w-0"
+          aria-label={`Mulai, ${name}`}
+          value={range.start}
+          onChange={(event) => onChange({ ...range, start: event.target.value })}
+        />
+        <span aria-hidden="true" className="text-ink-2">
+          –
+        </span>
+        <input
+          type="time"
+          className="field tabular min-w-0"
+          aria-label={`Selesai, ${name}`}
+          value={range.end}
+          onChange={(event) => onChange({ ...range, end: event.target.value })}
+        />
+      </div>
+      {endsNextDay(range) && <p className="mt-1.5 text-[13px] text-ink-2">Selesai keesokan harinya.</p>}
     </div>
   );
 }

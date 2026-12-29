@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::domain::reminder::Slot;
+use crate::domain::{reminder::Slot, time::Local};
 
 #[derive(sqlx::FromRow)]
 pub struct Upcoming {
@@ -29,7 +29,7 @@ pub struct Due {
 pub async fn upcoming(
     conn: &mut PgConnection,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<Vec<Upcoming>> {
     sqlx::query_as(
         "select b.id as block_id, b.starts_at, b.ends_at, t.miss_count,
@@ -76,11 +76,7 @@ pub async fn replace(
     .map(|_| ())
 }
 
-pub async fn claim(
-    conn: &mut PgConnection,
-    owner: Uuid,
-    now: DateTime<Utc>,
-) -> sqlx::Result<Vec<Due>> {
+pub async fn claim(conn: &mut PgConnection, owner: Uuid, now: Local) -> sqlx::Result<Vec<Due>> {
     sqlx::query_as(
         "with due as (
             select id from notifications

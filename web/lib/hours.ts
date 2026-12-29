@@ -13,7 +13,8 @@ export const WEEKDAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "
 }));
 
 const FIRST_RANGE: Range = { start: "09:00", end: "17:00" };
-const LAST_MINUTE = 23 * 60 + 59;
+const DAY_MINUTES = 24 * 60;
+const WEEK_MINUTES = 7 * DAY_MINUTES;
 
 export const DEFAULT_WEEK: WeekHours = {
   days: [1, 2, 3, 4, 5],
@@ -74,31 +75,53 @@ export function toggleDay(days: number[], day: number) {
   return days.includes(day) ? days.filter((other) => other !== day) : [...days, day].sort((a, b) => a - b);
 }
 
+function minutesOf(time: string) {
+  const [hour = 0, minute = 0] = time.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
 export function nextRange(ranges: Range[]): Range {
   const last = ranges.at(-1);
   if (!last) return FIRST_RANGE;
-  const [hour = 0, minute = 0] = last.end.split(":").map(Number);
-  const start = Math.min(hour * 60 + minute + 60, LAST_MINUTE - 60);
-  const show = (total: number) =>
-    `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-  return { start: show(start), end: show(Math.min(start + 120, LAST_MINUTE)) };
+  const after = (minutes: number) => {
+    const total = (minutesOf(last.end) + minutes) % DAY_MINUTES;
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  };
+  return { start: after(60), end: after(180) };
 }
 
-export function rangeProblem(ranges: Range[]) {
-  if (ranges.some(({ start, end }) => !start || !end)) return "Isi jam mulai dan jam selesai.";
-  if (ranges.some(({ start, end }) => end <= start)) return "Jam selesai harus setelah jam mulai.";
-  const sorted = [...ranges].sort((a, b) => a.start.localeCompare(b.start));
-  return sorted.some((range, index) => range.start < (sorted[index - 1]?.end ?? ""))
-    ? "Ada jam yang bertumpuk."
-    : null;
+export function endsNextDay({ start, end }: Range) {
+  return Boolean(end) && end < start;
+}
+
+export function rangeProblem({ start, end }: Range) {
+  if (!start || !end) return "Isi jam mulai dan jam selesai.";
+  return start === end ? "Jam mulai dan selesai tidak boleh sama." : null;
 }
 
 export function weekProblem(week: WeekHours) {
-  if (week.days.length === 0) return "Pilih minimal satu hari kerja.";
-  return week.days.map((day) => rangeProblem(rangesOf(week, day))).find(Boolean) ?? null;
+  if (week.days.length === 0) return "Pilih minimal satu hari aktif.";
+  const windows = week.days.flatMap((day) => rangesOf(week, day).map((range) => ({ day, range })));
+  const problem = windows.map(({ range }) => rangeProblem(range)).find(Boolean);
+  if (problem) return problem;
+  const spans = windows
+    .map(({ day, range }) => {
+      const midnight = (day - 1) * DAY_MINUTES;
+      return {
+        from: midnight + minutesOf(range.start),
+        to: midnight + minutesOf(range.end) + (endsNextDay(range) ? DAY_MINUTES : 0),
+      };
+    })
+    .sort((a, b) => a.from - b.from);
+  const overlaps = spans.some(({ to }, index) => {
+    const next = spans[index + 1]?.from ?? (spans[0]?.from ?? 0) + WEEK_MINUTES;
+    return to > next;
+  });
+  return overlaps ? "Ada jam yang bertumpuk." : null;
 }
 
 export function showDays(days: number[]) {
+  if (days.length === WEEKDAYS.length) return "Tiap hari";
   const names = WEEKDAYS.filter(({ value }) => days.includes(value)).map(({ short }) => short);
   const consecutive = Math.max(...days) - Math.min(...days) === days.length - 1;
   return days.length > 2 && consecutive ? `${names[0]}–${names.at(-1)}` : names.join(", ");

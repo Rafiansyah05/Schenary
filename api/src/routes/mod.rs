@@ -61,6 +61,7 @@ pub fn router(state: AppState) -> Result<Router, ConfigError> {
         .route("/v1/schedule", get(plan::schedule))
         .route("/v1/blocks/{id}/{action}", post(plan::act))
         .route("/v1/settings", get(plan::settings).put(plan::save_settings))
+        .route("/v1/timezone", put(plan::save_zone))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             events::announce,

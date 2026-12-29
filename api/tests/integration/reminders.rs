@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::{
     database::begin,
-    plan::{add, at, blocks, hours},
+    plan::{add, at, blocks, here, hours},
     support::{FakePush, push_client},
 };
 
@@ -54,25 +54,25 @@ async fn pengingat_dikirim_sekali_ke_semua_perangkat() {
             .unwrap();
     }
     add(&mut tx, owner, "Laporan", 60, None).await;
-    settings::save(&mut tx, owner, &hours(300), at("22T08:00"))
+    settings::save(&mut tx, owner, &hours(300), here("22T08:00"))
         .await
         .unwrap();
     assert_eq!(waiting(&mut tx, owner).await, [(at("23T08:50"), 0)]);
 
-    tick(&mut tx, &push, &changes(), owner, at("23T08:49"))
+    tick(&mut tx, &push, &changes(), owner, here("23T08:49"))
         .await
         .unwrap();
     assert_eq!(phone.received(), 0);
     let changes = changes();
     let mut heard = changes.subscribe();
-    tick(&mut tx, &push, &changes, owner, at("23T08:50"))
+    tick(&mut tx, &push, &changes, owner, here("23T08:50"))
         .await
         .unwrap();
     let Ok(Change::Notice(notice)) = heard.try_recv() else {
         panic!("pulau tidak diberi tahu");
     };
     assert!(notice.contains("Laporan") && notice.contains("Mulai 10 menit lagi"));
-    tick(&mut tx, &push, &changes, owner, at("23T08:51"))
+    tick(&mut tx, &push, &changes, owner, here("23T08:51"))
         .await
         .unwrap();
     assert_eq!((phone.received(), removed.received()), (1, 1));
@@ -97,16 +97,16 @@ async fn blok_terlewat_pindah_dan_level_naik() {
     let (mut tx, owner) = begin().await;
     let push = push_client();
     let laporan = add(&mut tx, owner, "Laporan", 60, None).await;
-    settings::save(&mut tx, owner, &hours(300), at("22T08:00"))
+    settings::save(&mut tx, owner, &hours(300), here("22T08:00"))
         .await
         .unwrap();
     assert!(
-        !tick(&mut tx, &push, &changes(), owner, at("23T09:59"))
+        !tick(&mut tx, &push, &changes(), owner, here("23T09:59"))
             .await
             .unwrap()
     );
     assert!(
-        tick(&mut tx, &push, &changes(), owner, at("23T10:00"))
+        tick(&mut tx, &push, &changes(), owner, here("23T10:00"))
             .await
             .unwrap()
     );
@@ -122,7 +122,7 @@ async fn blok_terlewat_pindah_dan_level_naik() {
     assert!(history.is_empty());
 
     assert!(
-        tick(&mut tx, &push, &changes(), owner, at("24T10:00"))
+        tick(&mut tx, &push, &changes(), owner, here("24T10:00"))
             .await
             .unwrap()
     );
@@ -138,18 +138,18 @@ async fn blok_terlewat_pindah_dan_level_naik() {
 async fn jam_pilihan_yang_terlewat_dicarikan_waktu_lain() {
     let (mut tx, owner) = begin().await;
     let push = push_client();
-    settings::save(&mut tx, owner, &hours(300), at("23T08:00"))
+    settings::save(&mut tx, owner, &hours(300), here("23T08:00"))
         .await
         .unwrap();
     let rapat = add(&mut tx, owner, "Rapat", 60, None).await;
     let patch = schenary_api::domain::model::TaskPatch {
-        fixed_start: Some(Some(at("23T19:00"))),
+        fixed_start: Some(Some(at("23T16:00"))),
         ..Default::default()
     };
-    plan::update(&mut tx, owner, rapat.id, &patch, at("23T08:00"))
+    plan::update(&mut tx, owner, rapat.id, &patch, here("23T08:00"))
         .await
         .unwrap();
-    tick(&mut tx, &push, &changes(), owner, at("23T20:15"))
+    tick(&mut tx, &push, &changes(), owner, here("23T17:15"))
         .await
         .unwrap();
     assert_eq!(task(&mut tx, owner, rapat.id).await.fixed_start, None);
@@ -167,10 +167,10 @@ async fn deadline_terancam_memberi_tahu_tanpa_memaksa() {
         .await
         .unwrap();
     add(&mut tx, owner, "Slide", 120, Some("23T11:30")).await;
-    settings::save(&mut tx, owner, &hours(300), at("23T08:00"))
+    settings::save(&mut tx, owner, &hours(300), here("23T08:00"))
         .await
         .unwrap();
-    tick(&mut tx, &push, &changes(), owner, at("23T11:15"))
+    tick(&mut tx, &push, &changes(), owner, here("23T11:15"))
         .await
         .unwrap();
     assert!(blocks(&mut tx, owner).await.is_empty());
@@ -182,7 +182,7 @@ async fn deadline_terancam_memberi_tahu_tanpa_memaksa() {
 #[ignore = "butuh DATABASE_URL"]
 async fn kerjakan_selesai_dan_hapus_menghentikan_pengingat() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
+    let now = here("23T08:00");
     add(&mut tx, owner, "A", 60, Some("23T17:00")).await;
     add(&mut tx, owner, "B", 60, Some("23T17:00")).await;
     settings::save(&mut tx, owner, &hours(300), now)
@@ -209,7 +209,7 @@ async fn kerjakan_selesai_dan_hapus_menghentikan_pengingat() {
 #[ignore = "butuh DATABASE_URL"]
 async fn tunda_dan_jam_tenang_mengubah_waktu_pengingat_saja() {
     let (mut tx, owner) = begin().await;
-    let now = at("22T08:00");
+    let now = here("22T08:00");
     add(&mut tx, owner, "Laporan", 60, None).await;
     settings::save(&mut tx, owner, &hours(300), now)
         .await

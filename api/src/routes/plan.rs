@@ -1,8 +1,9 @@
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::StatusCode,
 };
-use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
+use chrono::{Days, NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -10,9 +11,9 @@ use crate::{
     db,
     domain::{
         model::Block,
-        planner::{Choice, is_last_chance},
+        planner::{Choice, is_overdue},
         settings::Settings,
-        time::from_wib,
+        time::{Local, instant},
     },
     error::AppError,
     services::{
@@ -42,6 +43,7 @@ pub struct Today {
 #[derive(Serialize)]
 pub struct SettingsView {
     onboarded: bool,
+    timezone: &'static str,
     #[serde(flatten)]
     settings: Settings,
 }
@@ -50,6 +52,12 @@ pub struct SettingsView {
 pub struct Range {
     from: NaiveDate,
     to: NaiveDate,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneInput {
+    timezone: String,
 }
 
 #[derive(Deserialize)]
@@ -75,16 +83,16 @@ impl From<ActionPath> for BlockAction {
     }
 }
 
-fn view(block: Block, now: DateTime<Utc>) -> BlockView {
+fn view(block: Block, now: Local) -> BlockView {
     BlockView {
-        late: is_last_chance(&block, now),
+        late: is_overdue(&block, now),
         block,
     }
 }
 
 pub async fn today(State(state): State<AppState>) -> Result<Json<Today>, AppError> {
-    let now = Utc::now();
     let mut conn = state.pool.acquire().await?;
+    let now = state.now(&mut conn).await?;
     let planner = db::plan::load(&mut conn, state.owner, now).await?;
     let overview = planner.overview();
     let views = |blocks: Vec<&Block>| {
@@ -109,13 +117,13 @@ pub async fn schedule(
     let (0..MAX_DAYS, Some(until)) = (days, until) else {
         return Err(AppError::Invalid("Rentang tanggal tidak sah."));
     };
-    let now = Utc::now();
     let mut conn = state.pool.acquire().await?;
+    let now = state.now(&mut conn).await?;
     let blocks = db::plan::between(
         &mut conn,
         state.owner,
-        from_wib(range.from, NaiveTime::MIN),
-        from_wib(until, NaiveTime::MIN),
+        instant(range.from, NaiveTime::MIN, now.timezone()),
+        instant(until, NaiveTime::MIN, now.timezone()),
     )
     .await?;
     Ok(Json(
@@ -128,7 +136,8 @@ pub async fn act(
     Path((id, action)): Path<(Uuid, ActionPath)>,
 ) -> Result<Json<Answer>, AppError> {
     let mut conn = state.pool.acquire().await?;
-    services::plan::act(&mut conn, state.owner, id, action.into(), Utc::now())
+    let now = state.now(&mut conn).await?;
+    services::plan::act(&mut conn, state.owner, id, action.into(), now)
         .await
         .map(Json)
 }
@@ -139,16 +148,19 @@ pub async fn arrange(
     Json(input): Json<ArrangeInput>,
 ) -> Result<Json<Answer>, AppError> {
     let mut conn = state.pool.acquire().await?;
-    services::plan::arrange(&mut conn, state.owner, id, input.choice, Utc::now())
+    let now = state.now(&mut conn).await?;
+    services::plan::arrange(&mut conn, state.owner, id, input.choice, now)
         .await
         .map(Json)
 }
 
 pub async fn settings(State(state): State<AppState>) -> Result<Json<SettingsView>, AppError> {
     let mut conn = state.pool.acquire().await?;
+    let now = state.now(&mut conn).await?;
     let (onboarded, settings) = db::settings::load(&mut conn, state.owner).await?;
     Ok(Json(SettingsView {
         onboarded,
+        timezone: now.timezone().name(),
         settings,
     }))
 }
@@ -158,7 +170,19 @@ pub async fn save_settings(
     Json(input): Json<Settings>,
 ) -> Result<Json<Answer>, AppError> {
     let mut conn = state.pool.acquire().await?;
-    services::settings::save(&mut conn, state.owner, &input, Utc::now())
+    let now = state.now(&mut conn).await?;
+    services::settings::save(&mut conn, state.owner, &input, now)
         .await
         .map(Json)
+}
+
+pub async fn save_zone(
+    State(state): State<AppState>,
+    Json(input): Json<ZoneInput>,
+) -> Result<StatusCode, AppError> {
+    let mut conn = state.pool.acquire().await?;
+    let now = state.now(&mut conn).await?;
+    let zone = services::settings::save_zone(&mut conn, state.owner, &input.timezone, now).await?;
+    state.move_to(zone).await;
+    Ok(StatusCode::NO_CONTENT)
 }

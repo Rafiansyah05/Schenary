@@ -1,5 +1,4 @@
 use axum::{Json, extract::State};
-use chrono::Utc;
 use serde::Serialize;
 
 use crate::{
@@ -17,7 +16,8 @@ pub struct UsageView {
 
 pub async fn usage(State(state): State<AppState>) -> Result<Json<UsageView>, AppError> {
     let mut conn = state.pool.acquire().await?;
-    let totals = db::usage::totals(&mut conn, state.owner, month_start(Utc::now())).await?;
+    let since = month_start(state.now(&mut conn).await?);
+    let totals = db::usage::totals(&mut conn, state.owner, since).await?;
     drop(conn);
     let balance_usd = state.ai.balance().await.unwrap_or_else(|cause| {
         tracing::warn!(%cause, "saldo AI gagal dibaca");

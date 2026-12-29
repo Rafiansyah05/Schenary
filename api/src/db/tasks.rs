@@ -1,8 +1,10 @@
-use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::domain::model::{NewTask, Task, TaskPatch, TaskStatus};
+use crate::domain::{
+    model::{NewTask, Task, TaskPatch, TaskStatus},
+    time::Local,
+};
 
 pub async fn list(
     conn: &mut PgConnection,
@@ -11,7 +13,7 @@ pub async fn list(
 ) -> sqlx::Result<Vec<Task>> {
     sqlx::query_as(
         "select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                miss_count, completed_at, routine_id,
+                miss_count, completed_at, routine_id, starts_on,
                 (select min(b.starts_at) from schedule_blocks b
                  where b.task_id = tasks.id and b.status in ('planned', 'in_progress'))
                     as scheduled_at
@@ -29,7 +31,7 @@ pub async fn list(
 pub async fn find(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> sqlx::Result<Option<Task>> {
     sqlx::query_as(
         "select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                miss_count, completed_at, routine_id
+                miss_count, completed_at, routine_id, starts_on
          from tasks where id = $1 and user_id = $2",
     )
     .bind(id)
@@ -40,12 +42,13 @@ pub async fn find(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> sqlx::Resul
 
 pub async fn insert(conn: &mut PgConnection, owner: Uuid, task: &NewTask) -> sqlx::Result<Task> {
     sqlx::query_as(
-        "insert into tasks (user_id, parent_id, title, due_at, fixed_start, duration_min, priority, created_at)
+        "insert into tasks (user_id, parent_id, title, due_at, fixed_start, duration_min, priority,
+                            starts_on, created_at)
          values ($1, $2, $3, $4, $5,
                  coalesce($6, (select default_duration from settings where user_id = $1), 60),
-                 coalesce($7, 2::smallint), clock_timestamp())
+                 coalesce($7, 2::smallint), $8, clock_timestamp())
          returning id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                   miss_count, completed_at, routine_id",
+                   miss_count, completed_at, routine_id, starts_on",
     )
     .bind(owner)
     .bind(task.parent_id)
@@ -54,6 +57,7 @@ pub async fn insert(conn: &mut PgConnection, owner: Uuid, task: &NewTask) -> sql
     .bind(task.fixed_start)
     .bind(task.duration_min)
     .bind(task.priority)
+    .bind(task.starts_on)
     .fetch_one(conn)
     .await
 }
@@ -72,13 +76,14 @@ pub async fn patch(
             duration_min = coalesce($8, duration_min),
             priority = coalesce($9, priority),
             status = coalesce($10, status),
+            starts_on = case when $11 then $12 else starts_on end,
             completed_at = case
                 when $10 is null then completed_at
                 when $10 = 'done' then coalesce(completed_at, now())
             end
          where id = $1 and user_id = $2
          returning id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                   miss_count, completed_at, routine_id",
+                   miss_count, completed_at, routine_id, starts_on",
     )
     .bind(id)
     .bind(owner)
@@ -90,6 +95,8 @@ pub async fn patch(
     .bind(patch.duration_min)
     .bind(patch.priority)
     .bind(patch.status)
+    .bind(patch.starts_on.is_some())
+    .bind(patch.starts_on.flatten())
     .fetch_optional(conn)
     .await
 }
@@ -107,7 +114,7 @@ pub async fn count_miss(
     conn: &mut PgConnection,
     owner: Uuid,
     ids: &[Uuid],
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "update tasks

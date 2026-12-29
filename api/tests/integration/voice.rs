@@ -13,7 +13,7 @@ use axum::{
 use schenary_api::{audio::to_wav, db, domain::settings::Voice, speech::SpeechClient};
 use serde_json::{Value, json};
 
-use crate::{auth::Setup, database::begin, support::serve};
+use crate::{auth::Setup, database::begin, plan::wib, support::serve};
 
 #[derive(Clone, Default)]
 struct FakeSpeech {
@@ -177,7 +177,7 @@ async fn setelan_suara_tersimpan() {
         rate: 10,
         pitch: -5,
     };
-    db::settings::save(&mut tx, owner, &settings, chrono::Utc::now())
+    db::settings::save(&mut tx, owner, &settings, wib(chrono::Utc::now()))
         .await
         .unwrap();
     let (_, saved) = db::settings::load(&mut tx, owner).await.unwrap();

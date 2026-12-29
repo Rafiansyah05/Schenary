@@ -6,10 +6,10 @@ export type Task = {
   title: string;
   due_at: string | null;
   fixed_start: string | null;
+  starts_on?: string | null;
   duration_min: number;
   priority: number;
   status: TaskStatus;
-  miss_count: number;
   completed_at: string | null;
   scheduled_at: string | null;
   routine_id: string | null;
@@ -27,7 +27,7 @@ export type RoutineInput = {
 export type Routine = RoutineInput & { id: string };
 
 export type TaskPatch = Partial<
-  Pick<Task, "title" | "due_at" | "fixed_start" | "duration_min" | "priority" | "status">
+  Pick<Task, "title" | "due_at" | "fixed_start" | "starts_on" | "duration_min" | "priority" | "status">
 >;
 
 export type Choice = "place" | "over_limit" | "shift" | "any_time";

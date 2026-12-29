@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -49,6 +49,7 @@ pub struct Item {
     pub task_id: Option<usize>,
     pub parent_id: Option<usize>,
     pub title: Option<String>,
+    pub starts_on: Option<NaiveDate>,
     pub due_at: Option<DateTime<Utc>>,
     pub duration_min: Option<i32>,
     pub priority: Option<i16>,
@@ -140,6 +141,7 @@ pub fn draft(reading: &Reading, tasks: &[Task]) -> Vec<Value> {
                 "tugas": title_of(item.task_id),
                 "induk": title_of(item.parent_id),
                 "title": item.title,
+                "starts_on": item.starts_on,
                 "due_at": item.due_at,
                 "duration_min": item.duration_min,
                 "priority": item.priority,
@@ -179,6 +181,7 @@ fn change(item: &Item, tasks: &[Task]) -> Result<Change, ContractError> {
                 _ => None,
             },
             title: title.ok_or(ContractError::Title)?,
+            starts_on: item.starts_on,
             due_at: item.due_at,
             fixed_start: item.fixed_start,
             duration_min: item.duration_min,
@@ -188,6 +191,7 @@ fn change(item: &Item, tasks: &[Task]) -> Result<Change, ContractError> {
             resolve(item.task_id, tasks)?,
             TaskPatch {
                 title,
+                starts_on: item.starts_on.map(Some),
                 due_at: item.due_at.map(Some),
                 fixed_start: item.fixed_start.map(Some),
                 duration_min: item.duration_min,
@@ -276,6 +280,7 @@ mod tests {
             completed_at: None,
             scheduled_at: None,
             routine_id: None,
+            starts_on: None,
         }
     }
 
@@ -299,6 +304,17 @@ mod tests {
             created.due_at.unwrap().to_rfc3339(),
             "2026-12-25T16:59:00+00:00"
         );
+    }
+
+    #[test]
+    fn tanggal_mulai_dibedakan_dari_deadline() {
+        let result =
+            single(r#"{"action":"new","title":"Meet Bluebyte","starts_on":"2027-01-09"}"#).unwrap();
+        let [Change::Create(created)] = result.as_slice() else {
+            panic!("harus satu tugas baru");
+        };
+        assert_eq!(created.starts_on, "2027-01-09".parse().ok());
+        assert_eq!(created.due_at, None);
     }
 
     #[test]

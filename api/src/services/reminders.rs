@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::Duration;
 use futures_util::future::join_all;
 use serde::Serialize;
 use sqlx::PgConnection;
@@ -13,7 +13,7 @@ use crate::{
         self,
         reminders::{Due, Planned},
     },
-    domain::{reminder::is_quiet, reply},
+    domain::{reminder::is_quiet, reply, time::Local},
     error::AppError,
     push::{PushClient, PushError, Subscription},
 };
@@ -31,7 +31,7 @@ struct Notice {
     block: Option<Uuid>,
 }
 
-pub async fn sync(conn: &mut PgConnection, owner: Uuid, now: DateTime<Utc>) -> sqlx::Result<()> {
+pub async fn sync(conn: &mut PgConnection, owner: Uuid, now: Local) -> sqlx::Result<()> {
     let quiet = db::settings::quiet(conn, owner).await?;
     let planned: Vec<Planned> = db::reminders::upcoming(conn, owner, now)
         .await?
@@ -56,7 +56,7 @@ pub async fn tick(
     push: &PushClient,
     changes: &Changes,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> Result<bool, AppError> {
     let mut notices: Vec<Notice> = latest(db::reminders::claim(conn, owner, now).await?, now)
         .into_iter()
@@ -89,7 +89,7 @@ pub async fn tick(
     Ok(missed.is_some())
 }
 
-fn latest(due: Vec<Due>, now: DateTime<Utc>) -> Vec<Due> {
+fn latest(due: Vec<Due>, now: Local) -> Vec<Due> {
     let mut newest: BTreeMap<Uuid, Due> = BTreeMap::new();
     for one in due {
         if one.send_at < now - Duration::minutes(EXPIRED_AFTER_MINUTES) {

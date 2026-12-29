@@ -2,7 +2,6 @@ use axum::{
     Json,
     extract::{Multipart, State},
 };
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -47,7 +46,8 @@ pub fn written(text: &str) -> Result<&str, AppError> {
 
 async fn answer(state: &AppState, text: &str, source: MsgMode) -> Result<Answer, AppError> {
     let mut conn = state.pool.acquire().await?;
-    handle(&mut conn, &state.ai, state.owner, text, source, Utc::now()).await
+    let now = state.now(&mut conn).await?;
+    handle(&mut conn, &state.ai, state.owner, text, source, now).await
 }
 
 pub async fn text(

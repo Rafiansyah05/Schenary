@@ -1,14 +1,15 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, NaiveTime, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::time::{from_wib, wib};
+use super::time::{Local, day_in, hour, instant};
 
 const MIN_CHUNK: i64 = 30;
-const WHOLE_DAYS: i64 = 7;
-const HORIZON_DAYS: i64 = 60;
+const WHOLE_DAYS: u64 = 7;
+const HORIZON_DAYS: u64 = 60;
 const STEP_SECONDS: i64 = 300;
 const FIXED_GRACE_MINUTES: i64 = 10;
 
@@ -41,8 +42,8 @@ impl Span {
         }
     }
 
-    pub fn day(&self) -> NaiveDate {
-        wib(self.starts_at).date_naive()
+    fn contains(&self, other: &Self) -> bool {
+        self.starts_at <= other.starts_at && other.ends_at <= self.ends_at
     }
 }
 
@@ -61,12 +62,42 @@ pub struct BusyWindow {
     pub end_time: NaiveTime,
 }
 
+impl WorkWindow {
+    fn span_on(&self, day: NaiveDate, zone: Tz) -> Option<Span> {
+        window_on(self.weekday, (self.start_time, self.end_time), day, zone)
+    }
+}
+
+impl BusyWindow {
+    fn span_on(&self, day: NaiveDate, zone: Tz) -> Option<Span> {
+        window_on(self.weekday, (self.start_time, self.end_time), day, zone)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Rules {
     pub work: Vec<WorkWindow>,
     pub busy: Vec<BusyWindow>,
     pub max_daily_min: i64,
     pub buffer_min: i64,
+}
+
+impl Rules {
+    fn work_on(&self, day: NaiveDate, zone: Tz) -> impl Iterator<Item = Span> {
+        self.work
+            .iter()
+            .filter_map(move |window| window.span_on(day, zone))
+    }
+
+    pub fn day_of(&self, at: DateTime<Utc>, zone: Tz) -> NaiveDate {
+        let day = day_in(at, zone);
+        day.pred_opt()
+            .filter(|before| {
+                self.work_on(*before, zone)
+                    .any(|window| window.starts_at <= at && at < window.ends_at)
+            })
+            .unwrap_or(day)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -76,14 +107,28 @@ pub struct Booking {
     pub movable: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayRange {
+    pub first: NaiveDate,
+    pub last: Option<NaiveDate>,
+}
+
+impl DayRange {
+    fn iter(self) -> impl Iterator<Item = NaiveDate> {
+        self.first
+            .iter_days()
+            .take_while(move |day| self.last.is_none_or(|last| *day <= last))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Job {
     pub task_id: Uuid,
     pub title: String,
     pub due_at: Option<DateTime<Utc>>,
     pub fixed_start: Option<DateTime<Utc>>,
-    pub not_before: Option<DateTime<Utc>>,
-    pub preferred: Option<Span>,
+    pub first_day: Option<NaiveDate>,
+    pub preferred: Option<DayRange>,
     pub minutes: i64,
     pub priority: i16,
 }
@@ -94,6 +139,7 @@ pub enum Problem {
     Deadline,
     NoRoom,
     Past,
+    Outside { hours: Vec<String> },
     Conflict { with: String, movable: bool },
 }
 
@@ -103,10 +149,18 @@ pub struct Placement {
     pub over_limit: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Reach {
+    days: DayRange,
+    from: DateTime<Utc>,
+    until: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Board {
     rules: Rules,
     now: DateTime<Utc>,
+    zone: Tz,
     bookings: Vec<Booking>,
     used: HashMap<NaiveDate, i64>,
 }
@@ -123,10 +177,11 @@ pub fn sort_jobs(jobs: &mut [Job]) {
 }
 
 impl Board {
-    pub fn new(rules: Rules, now: DateTime<Utc>) -> Self {
+    pub fn new(rules: Rules, now: Local) -> Self {
         Self {
             rules,
-            now,
+            now: now.to_utc(),
+            zone: now.timezone(),
             bookings: Vec::new(),
             used: HashMap::new(),
         }
@@ -138,7 +193,11 @@ impl Board {
     }
 
     pub fn spend(&mut self, span: &Span) {
-        *self.used.entry(span.day()).or_default() += span.minutes();
+        *self.used.entry(self.day_of(span)).or_default() += span.minutes();
+    }
+
+    pub fn day_of(&self, span: &Span) -> NaiveDate {
+        self.rules.day_of(span.starts_at, self.zone)
     }
 
     pub fn place(&mut self, job: &Job, ignore_limit: bool) -> Result<Placement, Problem> {
@@ -164,7 +223,7 @@ impl Board {
         }
         let over_limit = spans
             .iter()
-            .any(|span| self.used_on(span.day()) > self.rules.max_daily_min);
+            .any(|span| self.used_on(self.day_of(span)) > self.rules.max_daily_min);
         Ok(Placement { spans, over_limit })
     }
 
@@ -174,7 +233,16 @@ impl Board {
         from: DateTime<Utc>,
         due_at: Option<DateTime<Utc>>,
     ) -> Option<Span> {
-        self.whole(minutes, from, self.limit(due_at, HORIZON_DAYS), false)
+        let days = DayRange {
+            first: self.rules.day_of(from, self.zone),
+            last: None,
+        };
+        let reach = Reach {
+            days,
+            from,
+            until: due_at,
+        };
+        self.whole(minutes, self.within(reach, HORIZON_DAYS), false)
     }
 
     pub fn fixed(&self, start: DateTime<Utc>, minutes: i64) -> Result<Span, Problem> {
@@ -182,6 +250,11 @@ impl Board {
             return Err(Problem::Past);
         }
         let span = Span::new(start, minutes);
+        if !self.is_active(&span) {
+            return Err(Problem::Outside {
+                hours: self.hours_on(day_in(start, self.zone)),
+            });
+        }
         if let Some(busy) = self.busy_conflict(&span) {
             return Err(Problem::Conflict {
                 with: busy,
@@ -202,15 +275,50 @@ impl Board {
         }
     }
 
+    pub fn is_active(&self, span: &Span) -> bool {
+        let windows = days_between(span.starts_at, span.ends_at, self.zone)
+            .flat_map(|day| self.rules.work_on(day, self.zone))
+            .collect();
+        merge(windows).iter().any(|window| window.contains(span))
+    }
+
+    fn hours_on(&self, day: NaiveDate) -> Vec<String> {
+        self.rules
+            .work
+            .iter()
+            .filter(|window| window.weekday == weekday(day))
+            .map(|window| {
+                format!(
+                    "{} sampai {}",
+                    hour(window.start_time),
+                    hour(window.end_time)
+                )
+            })
+            .collect()
+    }
+
     fn flexible(&self, job: &Job, ignore_limit: bool) -> Result<Vec<Span>, Problem> {
         let due_at = job.due_at.filter(|due| *due > self.now);
-        let from = round_up(job.not_before.map_or(self.now, |start| start.max(self.now)));
+        let today = self.rules.day_of(self.now, self.zone);
+        let first = job.first_day.map_or(today, |day| day.max(today));
+        let search = |days: DayRange| {
+            let reach = Reach {
+                days,
+                from: round_up(self.now),
+                until: due_at,
+            };
+            self.whole(job.minutes, self.within(reach, WHOLE_DAYS), ignore_limit)
+                .map(|span| vec![span])
+                .or_else(|| self.split(job.minutes, self.within(reach, HORIZON_DAYS), ignore_limit))
+        };
         job.preferred
-            .and_then(|window| {
-                let from = from.max(window.starts_at);
-                self.search(job.minutes, from, Some(window.ends_at), ignore_limit)
+            .and_then(|days| {
+                search(DayRange {
+                    first: days.first.max(first),
+                    ..days
+                })
             })
-            .or_else(|| self.search(job.minutes, from, due_at, ignore_limit))
+            .or_else(|| search(DayRange { first, last: None }))
             .ok_or(if due_at.is_some() {
                 Problem::Deadline
             } else {
@@ -218,53 +326,42 @@ impl Board {
             })
     }
 
-    fn search(
-        &self,
-        minutes: i64,
-        from: DateTime<Utc>,
-        until: Option<DateTime<Utc>>,
-        ignore_limit: bool,
-    ) -> Option<Vec<Span>> {
-        self.whole(minutes, from, self.limit(until, WHOLE_DAYS), ignore_limit)
-            .map(|span| vec![span])
-            .or_else(|| self.split(minutes, from, self.limit(until, HORIZON_DAYS), ignore_limit))
+    fn within(&self, reach: Reach, ahead: u64) -> Reach {
+        let horizon = reach.days.first + Days::new(ahead);
+        let due_day = reach.until.map(|due| day_in(due, self.zone));
+        let last = [reach.days.last, due_day]
+            .into_iter()
+            .flatten()
+            .fold(horizon, NaiveDate::min);
+        Reach {
+            days: DayRange {
+                last: Some(last),
+                ..reach.days
+            },
+            ..reach
+        }
     }
 
-    fn limit(&self, due_at: Option<DateTime<Utc>>, days: i64) -> DateTime<Utc> {
-        let horizon = self.now + Duration::days(days);
-        due_at.map_or(horizon, |due| due.min(horizon))
-    }
-
-    fn whole(
-        &self,
-        minutes: i64,
-        from: DateTime<Utc>,
-        until: DateTime<Utc>,
-        ignore_limit: bool,
-    ) -> Option<Span> {
-        days_between(from, until)
+    fn whole(&self, minutes: i64, reach: Reach, ignore_limit: bool) -> Option<Span> {
+        reach
+            .days
+            .iter()
             .filter(|day| ignore_limit || self.room_on(*day) >= minutes)
-            .flat_map(|day| self.gaps(day, from, until))
+            .flat_map(|day| self.gaps(day, reach))
             .find(|gap| gap.minutes() >= minutes)
             .map(|gap| Span::new(gap.starts_at, minutes))
     }
 
-    fn split(
-        &self,
-        minutes: i64,
-        from: DateTime<Utc>,
-        until: DateTime<Utc>,
-        ignore_limit: bool,
-    ) -> Option<Vec<Span>> {
+    fn split(&self, minutes: i64, reach: Reach, ignore_limit: bool) -> Option<Vec<Span>> {
         let mut left = minutes;
         let mut spans = Vec::new();
-        for day in days_between(from, until) {
+        for day in reach.days.iter() {
             let mut room = if ignore_limit {
                 i64::MAX
             } else {
                 self.room_on(day)
             };
-            for gap in self.gaps(day, from, until) {
+            for gap in self.gaps(day, reach) {
                 let Some(chunk) = chunk(left, gap.minutes().min(room)) else {
                     continue;
                 };
@@ -279,21 +376,15 @@ impl Board {
         None
     }
 
-    fn gaps(&self, day: NaiveDate, from: DateTime<Utc>, until: DateTime<Utc>) -> Vec<Span> {
-        let mut free = merge(
-            self.rules
-                .work
-                .iter()
-                .filter(|window| window.weekday == weekday(day))
-                .map(|window| daily(day, window.start_time, window.end_time))
-                .collect(),
-        );
-        let blocked = self
-            .rules
-            .busy
+    fn gaps(&self, day: NaiveDate, reach: Reach) -> Vec<Span> {
+        let mut free = merge(self.rules.work_on(day, self.zone).collect());
+        let around = DayRange {
+            first: day - Days::new(1),
+            last: Some(day + Days::new(1)),
+        };
+        let blocked = around
             .iter()
-            .filter(|busy| busy.weekday == weekday(day))
-            .map(|busy| daily(day, busy.start_time, busy.end_time))
+            .flat_map(|day| self.busy_on(day).map(|(span, _)| span))
             .chain(
                 self.bookings
                     .iter()
@@ -307,22 +398,25 @@ impl Board {
         }
         free.into_iter()
             .map(|gap| Span {
-                starts_at: gap.starts_at.max(from),
-                ends_at: gap.ends_at.min(until),
+                starts_at: gap.starts_at.max(reach.from),
+                ends_at: reach
+                    .until
+                    .map_or(gap.ends_at, |until| gap.ends_at.min(until)),
             })
             .filter(|gap| gap.starts_at < gap.ends_at)
             .collect()
     }
 
+    fn busy_on(&self, day: NaiveDate) -> impl Iterator<Item = (Span, &String)> {
+        self.rules
+            .busy
+            .iter()
+            .filter_map(move |busy| Some((busy.span_on(day, self.zone)?, &busy.label)))
+    }
+
     fn busy_conflict(&self, span: &Span) -> Option<String> {
-        days_between(span.starts_at, span.ends_at)
-            .flat_map(|day| {
-                self.rules
-                    .busy
-                    .iter()
-                    .filter(move |busy| busy.weekday == weekday(day))
-                    .map(move |busy| (daily(day, busy.start_time, busy.end_time), &busy.label))
-            })
+        days_between(span.starts_at, span.ends_at, self.zone)
+            .flat_map(|day| self.busy_on(day))
             .find(|(busy, _)| busy.overlaps(span))
             .map(|(_, label)| label.clone())
     }
@@ -356,19 +450,29 @@ fn weekday(day: NaiveDate) -> i16 {
     i16::try_from(day.weekday().number_from_monday()).unwrap_or_default()
 }
 
-fn daily(day: NaiveDate, start: NaiveTime, end: NaiveTime) -> Span {
-    Span {
-        starts_at: from_wib(day, start),
-        ends_at: from_wib(day, end),
-    }
+fn window_on(
+    wanted: i16,
+    (start, end): (NaiveTime, NaiveTime),
+    day: NaiveDate,
+    zone: Tz,
+) -> Option<Span> {
+    let last = day + Days::new(u64::from(end <= start));
+    (wanted == weekday(day)).then(|| Span {
+        starts_at: instant(day, start, zone),
+        ends_at: instant(last, end, zone),
+    })
 }
 
-fn days_between(from: DateTime<Utc>, until: DateTime<Utc>) -> impl Iterator<Item = NaiveDate> {
-    let last = wib(until).date_naive();
-    std::iter::successors(Some(wib(from).date_naive()), |day| {
-        day.checked_add_days(Days::new(1))
-    })
-    .take_while(move |day| *day <= last)
+fn days_between(
+    from: DateTime<Utc>,
+    until: DateTime<Utc>,
+    zone: Tz,
+) -> impl Iterator<Item = NaiveDate> {
+    DayRange {
+        first: day_in(from, zone) - Days::new(1),
+        last: Some(day_in(until, zone)),
+    }
+    .iter()
 }
 
 fn merge(mut spans: Vec<Span>) -> Vec<Span> {
@@ -407,6 +511,7 @@ fn subtract(gap: Span, block: &Span) -> Vec<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::time::wib;
 
     const NOW: &str = "2026-12-23T08:00:00+07:00";
 
@@ -437,7 +542,7 @@ mod tests {
     }
 
     fn board() -> Board {
-        Board::new(rules(), NOW.parse().unwrap())
+        Board::new(rules(), wib(NOW.parse().unwrap()))
     }
 
     fn job(minutes: i64) -> Job {
@@ -446,7 +551,7 @@ mod tests {
             title: "Tugas".to_owned(),
             due_at: None,
             fixed_start: None,
-            not_before: None,
+            first_day: None,
             preferred: None,
             minutes,
             priority: 2,
@@ -497,7 +602,7 @@ mod tests {
 
     #[test]
     fn hari_libur_dilewati() {
-        let mut board = Board::new(rules(), at("25T21:30"));
+        let mut board = Board::new(rules(), wib(at("25T21:30")));
         assert_eq!(place(&mut board, &job(60)), [slot("28T09:00", "28T10:00")]);
     }
 
@@ -542,7 +647,7 @@ mod tests {
             start_time: time("09:30:00"),
             end_time: time("11:00:00"),
         });
-        let mut board = Board::new(rules, NOW.parse().unwrap());
+        let mut board = Board::new(rules, wib(NOW.parse().unwrap()));
         assert_eq!(place(&mut board, &job(60)), [slot("23T11:00", "23T12:00")]);
         assert_eq!(
             board.place(&fixed(60, "23T10:30"), false),
@@ -574,30 +679,117 @@ mod tests {
     }
 
     #[test]
-    fn jam_pilihan_sendiri_boleh_di_luar_jam_kerja() {
+    fn jam_pilihan_di_luar_jam_aktif_ditolak() {
         let mut board = board();
+        let outside = |hours: &[&str]| {
+            Err(Problem::Outside {
+                hours: hours.iter().map(|text| (*text).to_owned()).collect(),
+            })
+        };
+        assert_eq!(board.place(&fixed(60, "26T15:00"), false), outside(&[]));
+        let hours = ["09.00 sampai 12.00", "19.00 sampai 22.00"];
+        assert_eq!(board.place(&fixed(120, "24T21:00"), false), outside(&hours));
         assert_eq!(
-            place(&mut board, &fixed(120, "26T15:00")),
-            [slot("26T15:00", "26T17:00")]
+            place(&mut board, &fixed(120, "24T20:00")),
+            [slot("24T20:00", "24T22:00")]
         );
         assert_eq!(
-            board.place(&fixed(60, "26T16:00"), false),
+            board.place(&fixed(60, "24T21:00"), false),
             Err(Problem::Conflict {
                 with: "Tugas".to_owned(),
                 movable: false
             })
         );
         assert_eq!(
-            place(&mut board, &fixed(60, "26T17:00")),
-            [slot("26T17:00", "26T18:00")]
+            place(&mut board, &fixed(60, "24T19:00")),
+            [slot("24T19:00", "24T20:00")]
         );
+    }
+
+    fn night() -> Rules {
+        Rules {
+            work: (1..=7)
+                .map(|weekday| WorkWindow {
+                    weekday,
+                    start_time: time("13:00:00"),
+                    end_time: time("01:00:00"),
+                })
+                .collect(),
+            ..rules()
+        }
+    }
+
+    #[test]
+    fn jam_aktif_melewati_tengah_malam_milik_hari_mulainya() {
+        let mut board = Board::new(night(), wib(at("23T23:30")));
+        assert_eq!(place(&mut board, &job(60)), [slot("23T23:30", "24T00:30")]);
+        assert_eq!(place(&mut board, &job(60)), [slot("24T13:00", "24T14:00")]);
+        assert_eq!(board.room_on("2026-12-23".parse().unwrap()), 240);
+
+        let mut late = Board::new(night(), wib(at("24T00:10")));
+        assert_eq!(place(&mut late, &job(30)), [slot("24T00:10", "24T00:40")]);
+        let makassar = "2026-12-24T01:30:00Z".parse::<DateTime<Utc>>().unwrap();
+        let mut moved = Board::new(rules(), makassar.with_timezone(&Tz::Asia__Makassar));
+        assert_eq!(place(&mut moved, &job(60)), [slot("24T08:30", "24T09:30")]);
+        assert_eq!(place(&mut late, &job(30)), [slot("24T13:00", "24T13:30")]);
+    }
+
+    #[test]
+    fn di_luar_jam_malam_tidak_pernah_dipakai() {
+        let mut board = Board::new(night(), wib(at("23T06:00")));
+        assert_eq!(place(&mut board, &job(60)), [slot("23T13:00", "23T14:00")]);
+        assert!(board.place(&fixed(60, "24T00:00"), false).is_ok());
+        for start in ["24T00:30", "24T10:00", "24T12:30"] {
+            assert_eq!(
+                board.place(&fixed(60, start), false),
+                Err(Problem::Outside {
+                    hours: vec!["13.00 sampai 01.00".to_owned()]
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn kegiatan_di_tanggal_tertentu_tidak_dimulai_sebelumnya() {
+        let mut board = Board::new(night(), wib(at("23T14:00")));
+        let on_day = Job {
+            first_day: Some("2026-12-26".parse().unwrap()),
+            ..due(60, "26T23:59")
+        };
+        assert_eq!(place(&mut board, &on_day), [slot("26T13:00", "26T14:00")]);
+        let distant = Job {
+            first_day: Some("2027-03-30".parse().unwrap()),
+            ..job(60)
+        };
+        let placed = board.place(&distant, false).unwrap();
+        assert_eq!(
+            wib(placed.spans[0].starts_at).to_rfc3339(),
+            "2027-03-30T13:00:00+07:00"
+        );
+    }
+
+    #[test]
+    fn jam_sibuk_malam_menutup_awal_hari_berikutnya() {
+        let mut rules = night();
+        rules.busy.push(BusyWindow {
+            label: "Tidur awal".to_owned(),
+            weekday: 3,
+            start_time: time("22:00:00"),
+            end_time: time("02:00:00"),
+        });
+        let mut board = Board::new(rules, wib(at("23T21:30")));
+        assert_eq!(place(&mut board, &job(60)), [slot("24T13:00", "24T14:00")]);
+        assert!(matches!(
+            board.place(&fixed(30, "24T00:10"), false),
+            Err(Problem::Conflict { movable: false, .. })
+        ));
     }
 
     #[test]
     fn jam_pilihan_sendiri_yang_melewati_deadline_diberitahukan() {
         let wanted = Job {
-            due_at: Some(at("24T16:00")),
-            ..fixed(120, "24T15:00")
+            due_at: Some(at("24T20:30")),
+            ..fixed(120, "24T19:30")
         };
         assert_eq!(board().place(&wanted, false), Err(Problem::Deadline));
     }
@@ -608,7 +800,8 @@ mod tests {
             board().place(&fixed(60, "23T07:00"), false),
             Err(Problem::Past)
         );
-        assert!(board().place(&fixed(60, "23T07:55"), false).is_ok());
+        let mut started = Board::new(rules(), wib(at("23T09:05")));
+        assert!(started.place(&fixed(60, "23T09:00"), false).is_ok());
     }
 
     #[test]
@@ -621,16 +814,16 @@ mod tests {
 
     #[test]
     fn mulai_dibulatkan_ke_lima_menit() {
-        let mut board = Board::new(rules(), "2026-12-23T09:01:10+07:00".parse().unwrap());
+        let mut board = Board::new(rules(), wib("2026-12-23T09:01:10+07:00".parse().unwrap()));
         assert_eq!(place(&mut board, &job(30)), [slot("23T09:05", "23T09:35")]);
         assert_eq!(round_up(at("23T09:05")), at("23T09:05"));
     }
 
     #[test]
-    fn jam_kerja_mengikuti_wib_di_sekitar_tengah_malam_utc() {
-        let mut board = Board::new(rules(), "2026-12-24T01:30:00Z".parse().unwrap());
+    fn jam_aktif_mengikuti_zona_setempat_di_sekitar_tengah_malam_utc() {
+        let mut board = Board::new(rules(), wib("2026-12-24T01:30:00Z".parse().unwrap()));
         assert_eq!(place(&mut board, &job(60)), [slot("24T09:00", "24T10:00")]);
-        let mut late = Board::new(rules(), "2026-12-23T17:30:00Z".parse().unwrap());
+        let mut late = Board::new(rules(), wib("2026-12-23T17:30:00Z".parse().unwrap()));
         assert_eq!(place(&mut late, &job(60)), [slot("24T09:00", "24T10:00")]);
     }
 
@@ -642,7 +835,7 @@ mod tests {
             start_time: time("12:00:00"),
             end_time: time("13:00:00"),
         });
-        let mut board = Board::new(rules, NOW.parse().unwrap());
+        let mut board = Board::new(rules, wib(NOW.parse().unwrap()));
         assert_eq!(place(&mut board, &job(240)), [slot("23T09:00", "23T13:00")]);
     }
 
@@ -672,7 +865,7 @@ mod tests {
     fn tanpa_jam_kerja_tidak_ada_ruang() {
         let mut rules = rules();
         rules.work.clear();
-        let mut board = Board::new(rules, NOW.parse().unwrap());
+        let mut board = Board::new(rules, wib(NOW.parse().unwrap()));
         assert_eq!(board.place(&job(30), false), Err(Problem::NoRoom));
     }
 
@@ -705,12 +898,7 @@ mod tests {
                                 || deadline <= at("23T08:00")
                         );
                         assert!(span.minutes() >= MIN_CHUNK.min(minutes));
-                        assert!(rules().work.iter().any(|window| {
-                            let hours = daily(span.day(), window.start_time, window.end_time);
-                            window.weekday == weekday(span.day())
-                                && hours.starts_at <= span.starts_at
-                                && span.ends_at <= hours.ends_at
-                        }));
+                        assert!(board.is_active(span));
                     }
                     spans.extend(placed.spans);
                 }
@@ -721,7 +909,7 @@ mod tests {
             }
             let mut totals: HashMap<NaiveDate, i64> = HashMap::new();
             for span in &spans {
-                *totals.entry(span.day()).or_default() += span.minutes();
+                *totals.entry(board.day_of(span)).or_default() += span.minutes();
             }
             assert!(totals.values().all(|total| *total <= 300));
         }

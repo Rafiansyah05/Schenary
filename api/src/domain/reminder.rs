@@ -4,7 +4,7 @@ use chrono::{DateTime, Days, Duration, Utc};
 
 use super::{
     settings::Quiet,
-    time::{from_wib, wib},
+    time::{Local, instant},
 };
 
 const LEAD_MINUTES: i64 = 10;
@@ -32,7 +32,7 @@ impl Slot {
         }
     }
 
-    pub fn times(&self, quiet: &Quiet, now: DateTime<Utc>) -> BTreeSet<DateTime<Utc>> {
+    pub fn times(&self, quiet: &Quiet, now: Local) -> BTreeSet<DateTime<Utc>> {
         let mut offsets: Vec<i64> = match self.level() {
             0 => vec![-LEAD_MINUTES],
             1 => vec![-LEAD_MINUTES, 0],
@@ -44,14 +44,17 @@ impl Slot {
         }
         offsets
             .into_iter()
-            .map(|minutes| after_quiet(quiet, self.starts_at + Duration::minutes(minutes)))
+            .map(|minutes| {
+                let at = self.starts_at + Duration::minutes(minutes);
+                after_quiet(quiet, at.with_timezone(&now.timezone()))
+            })
             .filter(|at| *at > now && *at < self.ends_at)
             .collect()
     }
 }
 
-pub fn is_quiet(quiet: &Quiet, at: DateTime<Utc>) -> bool {
-    let time = wib(at).time();
+pub fn is_quiet(quiet: &Quiet, at: Local) -> bool {
+    let time = at.time();
     quiet.enabled
         && if quiet.start <= quiet.end {
             (quiet.start..quiet.end).contains(&time)
@@ -60,21 +63,20 @@ pub fn is_quiet(quiet: &Quiet, at: DateTime<Utc>) -> bool {
         }
 }
 
-fn after_quiet(quiet: &Quiet, at: DateTime<Utc>) -> DateTime<Utc> {
+fn after_quiet(quiet: &Quiet, at: Local) -> DateTime<Utc> {
     if !is_quiet(quiet, at) {
-        return at;
+        return at.to_utc();
     }
-    let local = wib(at);
-    let tomorrow = u64::from(local.time() >= quiet.end);
-    local
-        .date_naive()
+    let tomorrow = u64::from(at.time() >= quiet.end);
+    at.date_naive()
         .checked_add_days(Days::new(tomorrow))
-        .map_or(at, |day| from_wib(day, quiet.end))
+        .map_or(at.to_utc(), |day| instant(day, quiet.end, at.timezone()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::time::wib;
 
     fn at(value: &str) -> DateTime<Utc> {
         format!("2026-12-{value}:00+07:00").parse().unwrap()
@@ -91,7 +93,7 @@ mod tests {
     }
 
     fn times(slot: &Slot, now: &str) -> Vec<String> {
-        slot.times(&Quiet::default(), at(now))
+        slot.times(&Quiet::default(), wib(at(now)))
             .into_iter()
             .map(|at| wib(at).format("%H:%M").to_string())
             .collect()
@@ -144,6 +146,11 @@ mod tests {
             enabled: false,
             ..Quiet::default()
         };
-        assert_eq!(slot("23T23:30", 60, 1).times(&off, at("23T20:00")).len(), 2);
+        assert_eq!(
+            slot("23T23:30", 60, 1)
+                .times(&off, wib(at("23T20:00")))
+                .len(),
+            2
+        );
     }
 }

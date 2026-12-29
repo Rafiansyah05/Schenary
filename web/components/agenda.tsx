@@ -19,9 +19,10 @@ type AgendaProps = {
   onSelect: (block: Block) => void;
   onOpen: (block: Block) => void;
   onEdit: (task: Task) => void;
+  onHours: () => void;
 };
 
-export function Agenda({ day, stuck, selected, onSelect, onOpen, onEdit }: AgendaProps) {
+export function Agenda({ day, stuck, selected, onSelect, onOpen, onEdit, onHours }: AgendaProps) {
   const week = weekData(mondayOf(day));
   const { data, error } = useResource(week);
   const blocks = data && blocksOn(data, day);
@@ -35,7 +36,7 @@ export function Agenda({ day, stuck, selected, onSelect, onOpen, onEdit }: Agend
         <StuckCard
           key={one.task.id}
           stuck={one}
-          offersHours={false}
+          onHours={onHours}
           onArrange={(choice) => arrangeTask(one.task.id, choice)}
           onEdit={onEdit}
         />

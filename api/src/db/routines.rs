@@ -1,10 +1,11 @@
 use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono_tz::Tz;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::domain::{
     routine::{DAYS_AHEAD, Occurrence, Routine, RoutineInput},
-    time::wib,
+    time::Local,
 };
 
 pub async fn list(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<Vec<Routine>> {
@@ -81,7 +82,7 @@ pub async fn clear_coming(
     conn: &mut PgConnection,
     owner: Uuid,
     id: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "delete from tasks t
@@ -110,11 +111,7 @@ pub async fn unfinished(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> sqlx:
     .await
 }
 
-pub async fn is_behind(
-    conn: &mut PgConnection,
-    owner: Uuid,
-    now: DateTime<Utc>,
-) -> sqlx::Result<bool> {
+pub async fn is_behind(conn: &mut PgConnection, owner: Uuid, now: Local) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "select exists (select 1 from routines
                         where user_id = $1 and (filled_until is null or filled_until < $2))",
@@ -129,7 +126,7 @@ pub async fn fill(
     conn: &mut PgConnection,
     owner: Uuid,
     coming: &[(Uuid, Occurrence)],
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<()> {
     let routines: Vec<Uuid> = coming.iter().map(|(id, _)| *id).collect();
     let days: Vec<NaiveDate> = coming.iter().map(|(_, one)| one.day).collect();
@@ -137,8 +134,8 @@ pub async fn fill(
     let dues: Vec<DateTime<Utc>> = coming.iter().map(|(_, one)| one.due_at).collect();
     sqlx::query(
         "insert into tasks (user_id, title, duration_min, priority, fixed_start, due_at,
-                            routine_id, routine_day, created_at)
-         select $1, r.title, r.duration_min, r.priority, n.starts_at, n.due_at, r.id, n.day,
+                            routine_id, routine_day, starts_on, created_at)
+         select $1, r.title, r.duration_min, r.priority, n.starts_at, n.due_at, r.id, n.day, n.day,
                 clock_timestamp()
          from unnest($2::uuid[], $3::date[], $4::timestamptz[], $5::timestamptz[])
               as n(routine_id, day, starts_at, due_at)
@@ -160,7 +157,7 @@ pub async fn fill(
         .map(|_| ())
 }
 
-pub async fn expire(conn: &mut PgConnection, owner: Uuid, now: DateTime<Utc>) -> sqlx::Result<()> {
+pub async fn expire(conn: &mut PgConnection, owner: Uuid, now: Local) -> sqlx::Result<()> {
     sqlx::query(
         "update tasks t set status = 'cancelled'
          where t.user_id = $1 and t.routine_id is not null and t.status = 'active' and t.due_at <= $2
@@ -174,6 +171,29 @@ pub async fn expire(conn: &mut PgConnection, owner: Uuid, now: DateTime<Utc>) ->
     .map(|_| ())
 }
 
-fn last_day(now: DateTime<Utc>) -> NaiveDate {
-    wib(now).date_naive() + Days::new(DAYS_AHEAD)
+pub async fn change_zone(
+    conn: &mut PgConnection,
+    owner: Uuid,
+    zone: Tz,
+    now: Local,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "update tasks t
+         set fixed_start = (t.fixed_start at time zone $2) at time zone $3,
+             due_at = (t.due_at at time zone $2) at time zone $3
+         where t.user_id = $1 and t.routine_id is not null and t.status = 'active' and t.due_at > $4
+           and not exists (select 1 from schedule_blocks b
+                           where b.task_id = t.id and b.status = 'in_progress')",
+    )
+    .bind(owner)
+    .bind(now.timezone().name())
+    .bind(zone.name())
+    .bind(now)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+fn last_day(now: Local) -> NaiveDate {
+    now.date_naive() + Days::new(DAYS_AHEAD)
 }

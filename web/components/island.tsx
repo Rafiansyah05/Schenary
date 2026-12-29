@@ -2,7 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAccess } from "@/lib/access";
-import { findTask, todayData } from "@/lib/data";
+import { findTask, settingsData, todayData } from "@/lib/data";
 import { type Shape, setShape, showReminder } from "@/lib/desktop";
 import { listenForChanges } from "@/lib/events";
 import { notify, useNotice } from "@/lib/notice";
@@ -12,11 +12,15 @@ import { addDays, dayName, dayOf, moment, timeOf, timeRange, today } from "@/lib
 import { type Turn, isWaiting, useTurns } from "@/lib/turns";
 import type { Block, Task } from "@/lib/types";
 import { stopSpeaking, unlockVoice } from "@/lib/voice";
+import { useDeviceZone } from "@/lib/zone";
 import { Agenda, EDIT_HINT } from "./agenda";
 import { BlockActions } from "./block-actions";
 import { Composer } from "./composer";
 import { BackIcon, ChevronIcon, CloseIcon, LateIcon, MicIcon, ScheduleIcon } from "./icons";
+import { Failure, Skeleton } from "./feedback";
 import { Login } from "./login";
+import { RoutineList } from "./routine-list";
+import { SettingsSections } from "./settings-sections";
 import { StuckChoices } from "./stuck-card";
 import { TaskForm } from "./task-form";
 
@@ -26,6 +30,8 @@ const SIDE = "flex h-full w-11 shrink-0 items-center justify-center -outline-off
 
 const ONE_LINE = 48;
 const TALLER: Partial<Record<Shape, Shape>> = { compose: "open", open: "choices", answer: "choices" };
+
+type View = "routines" | "settings";
 
 type Tuck = { tucked: boolean; onTuck: (tucked: boolean) => void };
 
@@ -56,7 +62,7 @@ function Handle({ late = false, onOpen }: { late?: boolean; onOpen: () => void }
         className={`flex h-full w-full items-center justify-center -outline-offset-2 hover:bg-surface-2 ${
           late ? "text-warning" : "text-ink-2"
         }`}
-        aria-label={late ? "Buka Schenary, ada jadwal terlewat" : "Buka Schenary"}
+        aria-label={late ? "Buka Schenary, ada jadwal lewat deadline" : "Buka Schenary"}
         onClick={onOpen}
       >
         <ChevronIcon down />
@@ -87,10 +93,14 @@ function Capsule({ late, onTuck, onOpen, children, end }: CapsuleProps) {
   );
 }
 
+function hasSheet() {
+  return document.querySelector("dialog[open]") !== null;
+}
+
 function useEscape(onEscape: () => void) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onEscape();
+      if (event.key === "Escape" && !hasSheet()) onEscape();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -139,6 +149,8 @@ function Schedule({ tucked, onTuck }: Tuck) {
   const [picked, setPicked] = useState<Block | null>(null);
   const [editing, setEditing] = useState<Task | null>(null);
   const [opening, setOpening] = useState(false);
+  const [view, setView] = useState<View | null>(null);
+  useDeviceZone();
   const notice = useNotice();
   const { tall, measure } = useTall();
   const panel = useRef<HTMLElement>(null);
@@ -154,6 +166,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
     setAhead(null);
     setPicked(null);
     setEditing(null);
+    setView(null);
     clear();
   }, [clear]);
   useEscape(close);
@@ -192,7 +205,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
   useEffect(() => {
     const leave = () => {
       const draft = panel.current?.querySelector("textarea")?.value;
-      if (!unfinished && !editing && !draft && !isRecording()) close();
+      if (!unfinished && !editing && !draft && !hasSheet() && !isRecording()) close();
     };
     const away = turn?.answer && !turn.answer.asking && !document.hasFocus();
     const timer = away ? setTimeout(leave, READ_FOR_MS) : undefined;
@@ -206,17 +219,23 @@ function Schedule({ tucked, onTuck }: Tuck) {
   if (tucked) return <Handle late={late} onOpen={() => onTuck(false)} />;
   if (editing) {
     return (
-      <Frame shape="login">
-        <section aria-label="Ubah tugas" className="flex h-full flex-col">
-          <header className="flex shrink-0 items-center justify-between pt-3 pr-3 pl-5">
-            <h1 className="text-base font-medium">Ubah tugas</h1>
-            <button type="button" className="quiet" aria-label="Tutup" onClick={() => setEditing(null)}>
-              <CloseIcon />
-            </button>
-          </header>
-          <TaskForm task={editing} onClose={finishEditing} />
-        </section>
-      </Frame>
+      <Panel title="Ubah tugas" onClose={() => setEditing(null)}>
+        <TaskForm task={editing} onClose={finishEditing} />
+      </Panel>
+    );
+  }
+  if (view) {
+    return (
+      <Panel title={view === "routines" ? "Rutinitas" : "Atur"} onClose={() => setView(null)}>
+        <div className="min-h-0 grow overflow-y-auto px-5 pt-2 pb-5">
+          {view === "routines" ? <RoutineList /> : <Preferences />}
+        </div>
+        {notice && (
+          <div className="shrink-0 px-5 pt-3 pb-4">
+            <Notice text={notice.text} failed={notice.failed} />
+          </div>
+        )}
+      </Panel>
     );
   }
   if (open) {
@@ -245,7 +264,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
                   />
                 )
               )}
-              <DayPicker ahead={ahead} onPick={showDay} />
+              <DayPicker ahead={ahead} onPick={showDay} onView={setView} />
               {ahead !== null && (
                 <Agenda
                   day={addDays(today(), ahead)}
@@ -254,6 +273,7 @@ function Schedule({ tucked, onTuck }: Tuck) {
                   onSelect={setPicked}
                   onOpen={(block) => void edit(block)}
                   onEdit={setEditing}
+                  onHours={() => setView("settings")}
                 />
               )}
             </>
@@ -297,6 +317,36 @@ function Schedule({ tucked, onTuck }: Tuck) {
   );
 }
 
+type PanelProps = { title: string; onClose: () => void; children: ReactNode };
+
+function Panel({ title, onClose, children }: PanelProps) {
+  return (
+    <Frame shape="login">
+      <section aria-label={title} className="flex h-full flex-col">
+        <header className="flex shrink-0 items-center justify-between pt-3 pr-3 pl-5">
+          <h1 className="text-base font-medium">{title}</h1>
+          <button type="button" className="quiet" aria-label="Tutup" onClick={onClose}>
+            <CloseIcon />
+          </button>
+        </header>
+        {children}
+      </section>
+    </Frame>
+  );
+}
+
+function Preferences() {
+  const { data, error } = useResource(settingsData);
+
+  return (
+    <>
+      {error && <Failure message={error} onRetry={settingsData.refresh} />}
+      {data && <SettingsSections settings={data} />}
+      {!data && !error && <Skeleton label="Memuat pengaturan" />}
+    </>
+  );
+}
+
 type CurrentProps = { block: Block; opening: boolean; onEdit: () => void; onFinish: () => void };
 
 function Current({ block, opening, onEdit, onFinish }: CurrentProps) {
@@ -325,9 +375,13 @@ function Current({ block, opening, onEdit, onFinish }: CurrentProps) {
   );
 }
 
-type DayPickerProps = { ahead: number | null; onPick: (ahead: number | null) => void };
+type DayPickerProps = {
+  ahead: number | null;
+  onPick: (ahead: number | null) => void;
+  onView: (view: View) => void;
+};
 
-function DayPicker({ ahead, onPick }: DayPickerProps) {
+function DayPicker({ ahead, onPick, onView }: DayPickerProps) {
   const shown = ahead !== null;
 
   return (
@@ -341,6 +395,16 @@ function DayPicker({ ahead, onPick }: DayPickerProps) {
         <ScheduleIcon />
         {shown ? "Tutup jadwal" : "Lihat jadwal"}
       </button>
+      {!shown && (
+        <div className="flex items-center">
+          <button type="button" className="quiet px-2.5" onClick={() => onView("routines")}>
+            Rutinitas
+          </button>
+          <button type="button" className="quiet px-2.5" onClick={() => onView("settings")}>
+            Atur
+          </button>
+        </div>
+      )}
       {shown && (
         <div role="group" aria-label="Pilih hari" className="flex items-center">
           <button

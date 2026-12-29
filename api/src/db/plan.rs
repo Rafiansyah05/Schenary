@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
 
@@ -6,7 +6,7 @@ use crate::domain::{
     model::{Block, BlockStatus, Task},
     planner::Planner,
     scheduler::{BusyWindow, Rules, WorkWindow},
-    time::day_start,
+    time::{Local, day_start},
 };
 
 #[derive(sqlx::FromRow)]
@@ -28,11 +28,7 @@ pub async fn lock(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<()> {
         .map(|_| ())
 }
 
-pub async fn load(
-    conn: &mut PgConnection,
-    owner: Uuid,
-    now: DateTime<Utc>,
-) -> sqlx::Result<Planner> {
+pub async fn load(conn: &mut PgConnection, owner: Uuid, now: Local) -> sqlx::Result<Planner> {
     let row: Row = sqlx::query_as(
         "select
             s.onboarded_at is not null as onboarded,
@@ -46,7 +42,7 @@ pub async fn load(
                 where user_id = $1) b) as busy,
             (select coalesce(json_agg(t), '[]'::json) from (
                 select id, parent_id, title, due_at, fixed_start, duration_min, priority, status,
-                       miss_count, completed_at, routine_id
+                       miss_count, completed_at, routine_id, starts_on
                 from tasks where user_id = $1 and status = 'active'
                 order by created_at) t) as tasks,
             (select coalesce(json_agg(k), '[]'::json) from (
@@ -62,7 +58,7 @@ pub async fn load(
          left join settings s on s.user_id = $1",
     )
     .bind(owner)
-    .bind(day_start(now))
+    .bind(day_start(now) - Duration::days(1))
     .fetch_one(conn)
     .await?;
     let rules = row.onboarded.then(|| Rules {
@@ -199,11 +195,7 @@ pub async fn close_task(
     .map(|_| ())
 }
 
-pub async fn has_missed(
-    conn: &mut PgConnection,
-    owner: Uuid,
-    now: DateTime<Utc>,
-) -> sqlx::Result<bool> {
+pub async fn has_missed(conn: &mut PgConnection, owner: Uuid, now: Local) -> sqlx::Result<bool> {
     sqlx::query_scalar(
         "select exists (select 1 from schedule_blocks
                         where user_id = $1 and status = 'planned' and ends_at <= $2)",
@@ -217,7 +209,7 @@ pub async fn has_missed(
 pub async fn mark_missed(
     conn: &mut PgConnection,
     owner: Uuid,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<Vec<Uuid>> {
     sqlx::query_scalar(
         "update schedule_blocks set status = 'missed'

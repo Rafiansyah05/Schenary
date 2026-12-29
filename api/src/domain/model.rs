@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -60,12 +60,14 @@ pub struct Task {
     #[sqlx(default)]
     pub scheduled_at: Option<DateTime<Utc>>,
     pub routine_id: Option<Uuid>,
+    pub starts_on: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewTask {
     pub parent_id: Option<Uuid>,
     pub title: String,
+    pub starts_on: Option<NaiveDate>,
     pub due_at: Option<DateTime<Utc>>,
     pub fixed_start: Option<DateTime<Utc>>,
     pub duration_min: Option<i32>,
@@ -75,6 +77,7 @@ pub struct NewTask {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TaskPatch {
     pub title: Option<String>,
+    pub starts_on: Option<Option<NaiveDate>>,
     pub due_at: Option<Option<DateTime<Utc>>>,
     pub fixed_start: Option<Option<DateTime<Utc>>>,
     pub duration_min: Option<i32>,

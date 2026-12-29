@@ -5,7 +5,8 @@ use schenary_api::{
         model::{TaskPatch, TaskStatus},
         planner::Choice,
         routine::RoutineInput,
-        scheduler::BusyWindow,
+        scheduler::{BusyWindow, WorkWindow},
+        settings::Settings,
     },
     error::AppError,
     services::{
@@ -18,7 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     database::begin,
-    plan::{at, blocks, hours, say},
+    plan::{at, blocks, here, hours, say},
     support::FakeAi,
 };
 
@@ -32,6 +33,21 @@ fn sport(weekdays: &[i16], start_time: &str) -> RoutineInput {
         start_time: start_time.parse().unwrap(),
         duration_min: 30,
         priority: 2,
+    }
+}
+
+fn daily() -> Settings {
+    let work_hours = EVERY_DAY
+        .into_iter()
+        .map(|weekday| WorkWindow {
+            weekday,
+            start_time: "05:00".parse().unwrap(),
+            end_time: "22:00".parse().unwrap(),
+        })
+        .collect();
+    Settings {
+        work_hours,
+        ..hours(300)
     }
 }
 
@@ -53,10 +69,8 @@ async fn only(conn: &mut PgConnection, owner: Uuid) -> Uuid {
 #[ignore = "butuh DATABASE_URL"]
 async fn kalimat_rutin_dibuat_diubah_lalu_dihentikan() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
-    settings::save(&mut tx, owner, &hours(300), now)
-        .await
-        .unwrap();
+    let now = here("23T08:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
     let created = say(
         &mut tx,
         owner,
@@ -108,10 +122,8 @@ async fn kalimat_rutin_dibuat_diubah_lalu_dihentikan() {
 #[ignore = "butuh DATABASE_URL"]
 async fn rutinitas_bulanan_dibuat_lalu_jadi_mingguan() {
     let (mut tx, owner) = begin().await;
-    let now = at("26T08:00");
-    settings::save(&mut tx, owner, &hours(300), now)
-        .await
-        .unwrap();
+    let now = here("26T08:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
     let created = say(
         &mut tx,
         owner,
@@ -147,22 +159,20 @@ async fn rutinitas_bulanan_dibuat_lalu_jadi_mingguan() {
 #[ignore = "butuh DATABASE_URL"]
 async fn hari_baru_terisi_sendiri_dan_yang_lewat_dilepas() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T05:00");
-    settings::save(&mut tx, owner, &hours(300), now)
-        .await
-        .unwrap();
+    let now = here("23T05:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
     routines::save(&mut tx, owner, None, sport(&EVERY_DAY, "06:00"), now)
         .await
         .unwrap();
     assert_eq!(starts(&mut tx, owner).await.len(), 7);
     assert!(plan::keep_up(&mut tx, owner, now).await.unwrap().is_none());
 
-    let evening = at("23T21:00");
+    let evening = here("23T22:30");
     plan::keep_up(&mut tx, owner, evening).await.unwrap();
     let moved = starts(&mut tx, owner).await;
     assert!(moved.iter().all(|start| *start > at("24T00:00")));
 
-    let tomorrow = at("24T00:01");
+    let tomorrow = here("24T00:01");
     let stuck = plan::keep_up(&mut tx, owner, tomorrow).await.unwrap();
     assert_eq!(stuck.unwrap(), []);
     let filled = starts(&mut tx, owner).await;
@@ -179,15 +189,15 @@ async fn hari_baru_terisi_sendiri_dan_yang_lewat_dilepas() {
 #[ignore = "butuh DATABASE_URL"]
 async fn terlewat_pindah_di_hari_yang_sama() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T05:00");
-    settings::save(&mut tx, owner, &hours(300), now)
-        .await
-        .unwrap();
+    let now = here("23T05:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
     routines::save(&mut tx, owner, None, sport(&[3], "06:00"), now)
         .await
         .unwrap();
-    plan::keep_up(&mut tx, owner, at("23T07:00")).await.unwrap();
-    assert_eq!(starts(&mut tx, owner).await, [at("23T09:00")]);
+    plan::keep_up(&mut tx, owner, here("23T07:00"))
+        .await
+        .unwrap();
+    assert_eq!(starts(&mut tx, owner).await, [at("23T07:00")]);
     tx.rollback().await.unwrap();
 }
 
@@ -195,10 +205,8 @@ async fn terlewat_pindah_di_hari_yang_sama() {
 #[ignore = "butuh DATABASE_URL"]
 async fn satu_hari_bisa_dipindah_atau_dilewati_tanpa_mengubah_lainnya() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T05:00");
-    settings::save(&mut tx, owner, &hours(300), now)
-        .await
-        .unwrap();
+    let now = here("23T05:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
     routines::save(&mut tx, owner, None, sport(&[3, 4, 5], "06:00"), now)
         .await
         .unwrap();
@@ -221,17 +229,19 @@ async fn satu_hari_bisa_dipindah_atau_dilewati_tanpa_mengubah_lainnya() {
     );
 
     let first = blocks(&mut tx, owner).await[0].id;
-    plan::act(&mut tx, owner, first, BlockAction::Done, at("23T06:10"))
+    plan::act(&mut tx, owner, first, BlockAction::Done, here("23T06:10"))
         .await
         .unwrap();
-    plan::keep_up(&mut tx, owner, at("24T00:01")).await.unwrap();
+    plan::keep_up(&mut tx, owner, here("24T00:01"))
+        .await
+        .unwrap();
     assert_eq!(
         starts(&mut tx, owner).await,
         [at("26T07:00"), at("30T06:00")]
     );
 
     let id = only(&mut tx, owner).await;
-    routines::remove(&mut tx, owner, id, at("24T00:02"))
+    routines::remove(&mut tx, owner, id, here("24T00:02"))
         .await
         .unwrap();
     assert!(blocks(&mut tx, owner).await.is_empty());
@@ -246,8 +256,8 @@ async fn satu_hari_bisa_dipindah_atau_dilewati_tanpa_mengubah_lainnya() {
 #[ignore = "butuh DATABASE_URL"]
 async fn bentrok_disebut_harinya_dan_dicarikan_jam_di_hari_itu() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
-    let mut busy = hours(300);
+    let now = here("23T08:00");
+    let mut busy = daily();
     busy.busy_times = vec![BusyWindow {
         label: "Kuliah".to_owned(),
         weekday: 5,
@@ -274,7 +284,7 @@ async fn bentrok_disebut_harinya_dan_dicarikan_jam_di_hari_itu() {
         .unwrap();
     assert_eq!(
         starts(&mut tx, owner).await,
-        [at("24T10:00"), at("25T09:00")]
+        [at("24T10:00"), at("25T05:00")]
     );
     tx.rollback().await.unwrap();
 }
@@ -283,10 +293,8 @@ async fn bentrok_disebut_harinya_dan_dicarikan_jam_di_hari_itu() {
 #[ignore = "butuh DATABASE_URL"]
 async fn pengingat_rutin_tidak_langsung_gencar_dan_ai_tahu_jamnya() {
     let (mut tx, owner) = begin().await;
-    let now = at("23T08:00");
-    settings::save(&mut tx, owner, &hours(300), now)
-        .await
-        .unwrap();
+    let now = here("23T08:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
     routines::save(&mut tx, owner, None, sport(&[4], "10:00"), now)
         .await
         .unwrap();
@@ -321,5 +329,42 @@ async fn pengingat_rutin_tidak_langsung_gencar_dan_ai_tahu_jamnya() {
 
     let missing = routines::remove(&mut tx, owner, Uuid::nil(), now).await;
     assert!(matches!(missing, Err(AppError::RoutineNotFound)));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn rutinitas_di_luar_jam_aktif_ditolak() {
+    let (mut tx, owner) = begin().await;
+    let now = here("23T08:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
+    let refused = routines::save(&mut tx, owner, None, sport(&EVERY_DAY, "03:00"), now).await;
+    assert!(matches!(refused, Err(AppError::Invalid(_))));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "butuh DATABASE_URL"]
+async fn pindah_zona_menggeser_rutinitas_tapi_tidak_janji_tetap() {
+    let (mut tx, owner) = begin().await;
+    let now = here("23T08:00");
+    settings::save(&mut tx, owner, &daily(), now).await.unwrap();
+    routines::save(&mut tx, owner, None, sport(&[4], "10:00"), now)
+        .await
+        .unwrap();
+    let meeting =
+        r#"{"items":[{"action":"new","title":"Rapat","fixed_start":"2026-12-25T14:00:00+07:00"}]}"#;
+    say(&mut tx, owner, meeting, now).await;
+
+    let zone = settings::save_zone(&mut tx, owner, "Asia/Makassar", now)
+        .await
+        .unwrap();
+    assert_eq!(db::settings::zone(&mut tx, owner).await.unwrap(), zone);
+    assert_eq!(
+        starts(&mut tx, owner).await,
+        [at("24T09:00"), at("25T14:00")]
+    );
+    let unknown = settings::save_zone(&mut tx, owner, "Asia/Atlantis", now).await;
+    assert!(matches!(unknown, Err(AppError::Invalid(_))));
     tx.rollback().await.unwrap();
 }

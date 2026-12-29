@@ -50,7 +50,10 @@ pub fn stuck(planner: &Planner) -> Vec<Stuck> {
                 || reply::ROOM_AGAIN.to_owned(),
                 |problem| reply::capitalize(&reply::problem(problem, task, planner.now())),
             ),
-            needs_hours: matches!(problem, Some(Problem::Deadline | Problem::NoRoom)),
+            needs_hours: matches!(
+                problem,
+                Some(Problem::Deadline | Problem::NoRoom | Problem::Outside { .. })
+            ),
             choices: planner.choices(task.id),
             task: task.clone(),
         })

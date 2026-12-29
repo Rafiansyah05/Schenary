@@ -9,6 +9,7 @@ import { startWorker } from "@/lib/device";
 import { listenForChanges } from "@/lib/events";
 import { useNotice } from "@/lib/notice";
 import { refreshVisible, useResource } from "@/lib/resource";
+import { useDeviceZone } from "@/lib/zone";
 import logo from "@/public/logo/schenary.webp";
 import { Failure } from "./feedback";
 import { LateIcon, ScheduleIcon, SettingsIcon, TasksIcon, TodayIcon } from "./icons";
@@ -26,6 +27,7 @@ const TABS = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const settings = useResource(settingsData);
+  useDeviceZone();
 
   useEffect(() => {
     startWorker().catch(() => {});

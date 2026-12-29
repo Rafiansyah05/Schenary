@@ -1,17 +1,19 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Days, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
     model::{Block, BlockStatus, Task},
-    scheduler::{Board, Booking, Job, Placement, Problem, Rules, Span, round_up, sort_jobs},
-    time::day_start,
+    scheduler::{
+        Board, Booking, DayRange, Job, Placement, Problem, Rules, Span, round_up, sort_jobs,
+    },
+    time::{Local, day_in},
 };
 
 const SNOOZE_MINUTES: i64 = 30;
-const MARGIN_DAYS: i64 = 3;
+const MARGIN_DAYS: u64 = 3;
 
 pub type Results = HashMap<Uuid, Result<Placement, Problem>>;
 
@@ -32,7 +34,7 @@ pub struct Arrangement {
 
 #[derive(Debug, Clone)]
 pub struct Planner {
-    now: DateTime<Utc>,
+    now: Local,
     rules: Option<Rules>,
     tasks: Vec<Task>,
     blocks: Vec<Block>,
@@ -51,15 +53,11 @@ pub fn is_open(status: BlockStatus) -> bool {
     matches!(status, BlockStatus::Planned | BlockStatus::InProgress)
 }
 
-pub fn is_last_chance(block: &Block, now: DateTime<Utc>) -> bool {
-    is_open(block.status)
-        && block.miss_count > 0
-        && block
-            .due_at
-            .is_some_and(|due| day_start(due) == day_start(now))
+pub fn is_overdue(block: &Block, now: Local) -> bool {
+    is_open(block.status) && block.due_at.is_some_and(|due| due < now)
 }
 
-fn is_missed(block: &Block, now: DateTime<Utc>) -> bool {
+fn is_missed(block: &Block, now: Local) -> bool {
     block.status == BlockStatus::Planned && block.ends_at <= now
 }
 
@@ -71,12 +69,7 @@ fn span(block: &Block) -> Span {
 }
 
 impl Planner {
-    pub fn new(
-        rules: Option<Rules>,
-        tasks: Vec<Task>,
-        blocks: Vec<Block>,
-        now: DateTime<Utc>,
-    ) -> Self {
+    pub fn new(rules: Option<Rules>, tasks: Vec<Task>, blocks: Vec<Block>, now: Local) -> Self {
         Self {
             now,
             rules,
@@ -88,7 +81,7 @@ impl Planner {
         }
     }
 
-    pub fn now(&self) -> DateTime<Utc> {
+    pub fn now(&self) -> Local {
         self.now
     }
 
@@ -139,6 +132,41 @@ impl Planner {
     pub fn release_movable(&mut self) {
         let movable = self.movable();
         self.take(|block| movable.contains(&block.id));
+    }
+
+    pub fn release_routines(&mut self) {
+        let habits: Vec<Uuid> = self
+            .tasks
+            .iter()
+            .filter(|task| task.routine_id.is_some())
+            .map(|task| task.id)
+            .collect();
+        for id in habits {
+            self.release(id);
+        }
+    }
+
+    pub fn release_outside(&mut self) {
+        let Some(board) = self.board(&HashSet::new()) else {
+            return;
+        };
+        let now = self.now;
+        self.take(|block| {
+            block.status == BlockStatus::Planned
+                && block.starts_at > now
+                && !board.is_active(&span(block))
+        });
+    }
+
+    fn day_of(&self, at: DateTime<Utc>) -> NaiveDate {
+        let zone = self.now.timezone();
+        self.rules
+            .as_ref()
+            .map_or_else(|| day_in(at, zone), |rules| rules.day_of(at, zone))
+    }
+
+    fn today(&self) -> NaiveDate {
+        self.day_of(self.now.to_utc())
     }
 
     pub fn fill(&mut self) -> Results {
@@ -213,7 +241,8 @@ impl Planner {
             return self.shift(&job);
         }
         if choice == Choice::AnyTime {
-            job.fixed_start.take().ok_or(Problem::NoRoom)?;
+            let start = job.fixed_start.take().ok_or(Problem::NoRoom)?;
+            job.first_day = job.first_day.or(Some(self.day_of(start)));
         }
         let placement = self
             .board(&HashSet::new())
@@ -230,7 +259,8 @@ impl Planner {
         let board = self.board(&HashSet::from([block.id]))?;
         let task = self.task(block.task_id)?;
         let due_at = task.due_at.filter(|due| *due > self.now);
-        let from = round_up(self.now.max(block.starts_at) + Duration::minutes(SNOOZE_MINUTES));
+        let from =
+            round_up(self.now.to_utc().max(block.starts_at) + Duration::minutes(SNOOZE_MINUTES));
         let minutes = span(block).minutes();
         task.fixed_start
             .and_then(|_| board.fixed(from, minutes).ok())
@@ -252,11 +282,11 @@ impl Planner {
             .filter(|block| !is_missed(block, self.now))
             .collect();
         coming.sort_by_key(|block| block.starts_at);
-        let today = Span::new(self.now, 0).day();
+        let today = self.today();
         let mut next: Vec<&Block> = coming
             .iter()
             .copied()
-            .filter(|block| span(block).day() == today)
+            .filter(|block| self.day_of(block.starts_at) == today)
             .collect();
         if next.is_empty() {
             next.extend(coming.first());
@@ -264,11 +294,11 @@ impl Planner {
         Overview { current, next }
     }
 
-    pub fn on_day(&self, at: DateTime<Utc>) -> Vec<&Block> {
-        let day = Span::new(at, 0).day();
+    pub fn on_day(&self, ahead: u64) -> Vec<&Block> {
+        let day = self.today() + Days::new(ahead);
         let mut blocks: Vec<&Block> = self
             .open()
-            .filter(|block| span(block).day() == day)
+            .filter(|block| self.day_of(block.starts_at) == day)
             .collect();
         blocks.sort_by_key(|block| block.starts_at);
         blocks
@@ -304,19 +334,21 @@ impl Planner {
             title: task.title.clone(),
             due_at: task.due_at,
             fixed_start: task.fixed_start,
-            not_before: task.routine_id.and(task.due_at).map(day_start),
+            first_day: task.starts_on,
             preferred: self.preferred(task),
             minutes: self.missing(task),
             priority: task.priority,
         }
     }
 
-    fn preferred(&self, task: &Task) -> Option<Span> {
-        let starts_at = day_start(self.now) + Duration::days(1);
-        let ends_at = task.due_at.map_or(DateTime::<Utc>::MAX_UTC, |due| {
-            day_start(due) - Duration::days(MARGIN_DAYS - 1)
-        });
-        (task.routine_id.is_none() && starts_at < ends_at).then_some(Span { starts_at, ends_at })
+    fn preferred(&self, task: &Task) -> Option<DayRange> {
+        let first = self.today() + Days::new(1);
+        let last = task
+            .due_at
+            .map(|due| day_in(due, self.now.timezone()) - Days::new(MARGIN_DAYS));
+        let begins_then = task.starts_on.is_some() && last.is_none();
+        (task.routine_id.is_none() && !begins_then && last.is_none_or(|last| first <= last))
+            .then_some(DayRange { first, last })
     }
 
     fn movable(&self) -> HashSet<Uuid> {
@@ -369,8 +401,8 @@ impl Planner {
             let wanted = span(block);
             let pushed = placement.spans.iter().any(|taken| {
                 taken.widen(buffer).overlaps(&wanted)
-                    || (taken.day() == wanted.day()
-                        && board.room_on(wanted.day()) < wanted.minutes())
+                    || (board.day_of(taken) == board.day_of(&wanted)
+                        && board.room_on(board.day_of(&wanted)) < wanted.minutes())
             });
             if pushed {
                 displaced.insert(block.id);
@@ -486,6 +518,7 @@ mod tests {
             completed_at: None,
             scheduled_at: None,
             routine_id: None,
+            starts_on: None,
         }
     }
 
@@ -504,7 +537,7 @@ mod tests {
     }
 
     fn planner(tasks: Vec<Task>, blocks: Vec<Block>, now: &str) -> Planner {
-        Planner::new(Some(rules()), tasks, blocks, at(now))
+        Planner::new(Some(rules()), tasks, blocks, wib(at(now)))
     }
 
     fn start(planner: &Planner, task: u128) -> String {
@@ -515,7 +548,12 @@ mod tests {
 
     #[test]
     fn belum_diatur_tidak_menjadwalkan() {
-        let mut planner = Planner::new(None, vec![task(1, 60, None)], Vec::new(), at("23T08:00"));
+        let mut planner = Planner::new(
+            None,
+            vec![task(1, 60, None)],
+            Vec::new(),
+            wib(at("23T08:00")),
+        );
         assert!(planner.fill().is_empty());
         assert!(planner.added().is_empty());
         assert!(planner.stuck().is_empty());
@@ -666,15 +704,45 @@ mod tests {
     }
 
     #[test]
-    fn kuning_hanya_untuk_yang_pernah_terlewat_di_hari_deadline() {
-        let mut late = block(1, "23T15:00", 60, BlockStatus::Planned);
-        late.due_at = Some(at("23T23:59"));
-        assert!(!is_last_chance(&late, at("23T08:00")));
-        late.miss_count = 1;
-        assert!(is_last_chance(&late, at("23T08:00")));
-        assert!(!is_last_chance(&late, at("22T23:59")));
+    fn lewat_deadline_baru_disebut_setelah_deadline() {
+        let mut late = block(1, "27T15:00", 60, BlockStatus::Planned);
+        late.due_at = Some(at("27T23:59"));
+        late.miss_count = 3;
+        for now in ["27T00:00", "27T12:00", "27T23:58"] {
+            assert!(!is_overdue(&late, wib(at(now))));
+        }
+        assert!(is_overdue(&late, wib(at("28T00:00"))));
         late.status = BlockStatus::Done;
-        assert!(!is_last_chance(&late, at("23T08:00")));
+        assert!(!is_overdue(&late, wib(at("28T00:00"))));
+    }
+
+    #[test]
+    fn kegiatan_bertanggal_ditempatkan_di_harinya() {
+        let mut event = task(1, 60, Some("29T23:59"));
+        event.starts_on = Some("2026-12-29".parse().unwrap());
+        let mut begins = task(2, 60, None);
+        begins.starts_on = Some("2026-12-28".parse().unwrap());
+        let mut planner = planner(vec![event, begins], Vec::new(), "21T08:00");
+        planner.fill();
+        assert_eq!(start(&planner, 1), "29T09:00");
+        assert_eq!(start(&planner, 2), "28T09:00");
+    }
+
+    #[test]
+    fn jam_di_luar_aktif_dilepas_lalu_dicarikan_di_hari_yang_sama() {
+        let mut meeting = task(1, 60, None);
+        meeting.fixed_start = Some(at("24T06:00"));
+        let mut planner = planner(
+            vec![meeting],
+            vec![block(1, "24T06:00", 60, BlockStatus::Planned)],
+            "22T08:00",
+        );
+        planner.release_outside();
+        let id = Uuid::from_u128(1);
+        assert!(matches!(planner.fill()[&id], Err(Problem::Outside { .. })));
+        assert_eq!(planner.choices(id), [Choice::AnyTime]);
+        planner.arrange(id, Choice::AnyTime).unwrap();
+        assert_eq!(start(&planner, 1), "24T09:00");
     }
 
     #[test]

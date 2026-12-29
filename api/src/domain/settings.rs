@@ -1,9 +1,11 @@
-use chrono::NaiveTime;
+use chrono::{NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
 
 use super::scheduler::{BusyWindow, WorkWindow};
 
 const MAX_ROWS: usize = 70;
+const DAY_MINUTES: u32 = 24 * 60;
+const WEEK_MINUTES: u32 = 7 * DAY_MINUTES;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,7 +70,7 @@ impl Settings {
             return Err("Batas harian harus 1 sampai 10 jam.");
         }
         if self.work_hours.is_empty() {
-            return Err("Pilih minimal satu hari kerja.");
+            return Err("Pilih minimal satu hari aktif.");
         }
         if self.work_hours.len() > MAX_ROWS || self.busy_times.len() > MAX_ROWS {
             return Err("Terlalu banyak rentang waktu.");
@@ -85,17 +87,12 @@ impl Settings {
             if !(1..=7).contains(&weekday) {
                 return Err("Hari tidak sah.");
             }
-            if end <= start {
-                return Err("Jam selesai harus setelah jam mulai.");
+            if end == start {
+                return Err("Jam mulai dan selesai tidak boleh sama.");
             }
         }
-        let mut sorted: Vec<_> = hours.collect();
-        sorted.sort_unstable();
-        if sorted
-            .windows(2)
-            .any(|pair| pair[0].0 == pair[1].0 && pair[1].1 < pair[0].2)
-        {
-            return Err("Ada jam kerja yang bertumpuk.");
+        if overlapping(hours) {
+            return Err("Ada jam aktif yang bertumpuk.");
         }
         if self
             .busy_times
@@ -115,6 +112,24 @@ impl Settings {
             && self.work_hours == other.work_hours
             && self.busy_times == other.busy_times
     }
+}
+
+fn overlapping(windows: impl Iterator<Item = (i16, NaiveTime, NaiveTime)>) -> bool {
+    let minutes = |time: NaiveTime| time.hour() * 60 + time.minute();
+    let mut ranges: Vec<(u32, u32)> = windows
+        .map(|(weekday, start, end)| {
+            let day = u32::from(weekday.unsigned_abs().saturating_sub(1)) * DAY_MINUTES;
+            let next = if end < start { DAY_MINUTES } else { 0 };
+            (day + minutes(start), day + minutes(end) + next)
+        })
+        .collect();
+    ranges.sort_unstable();
+    ranges.extend(
+        ranges
+            .first()
+            .map(|(start, end)| (start + WEEK_MINUTES, end + WEEK_MINUTES)),
+    );
+    ranges.windows(2).any(|pair| pair[1].0 < pair[0].1)
 }
 
 #[cfg(test)]
@@ -165,6 +180,19 @@ mod tests {
                 .check()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn jam_aktif_boleh_melewati_tengah_malam() {
+        let every_night: Vec<_> = (1..=7).map(|day| (day, "13:00", "01:00")).collect();
+        assert!(settings(&every_night).check().is_ok());
+        for clash in [
+            [(1, "13:00", "01:00"), (2, "00:30", "09:00")],
+            [(7, "13:00", "01:00"), (1, "00:30", "09:00")],
+            [(1, "13:00", "01:00"), (1, "20:00", "22:00")],
+        ] {
+            assert!(settings(&clash).check().is_err());
+        }
     }
 
     #[test]

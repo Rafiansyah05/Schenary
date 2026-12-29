@@ -6,7 +6,7 @@ use super::client::ChatMessage;
 use crate::domain::{
     model::Task,
     routine::Routine,
-    time::{calendar, day_name, wib},
+    time::{Local, calendar, day_name},
 };
 
 const SYSTEM: &str = include_str!("system.txt");
@@ -25,14 +25,18 @@ pub struct Pending {
 
 pub fn build(
     text: &str,
-    now: DateTime<Utc>,
+    now: Local,
     tasks: &[Task],
     routines: &[Routine],
     history: &[PastMessage],
     pending: Option<&Pending>,
     may_ask: bool,
 ) -> Vec<ChatMessage> {
-    let local = wib(now);
+    let minute = |at: DateTime<Utc>| {
+        at.with_timezone(&now.timezone())
+            .format("%Y-%m-%dT%H:%M")
+            .to_string()
+    };
     let active: Vec<Value> = tasks
         .iter()
         .enumerate()
@@ -40,9 +44,10 @@ pub fn build(
             json!({
                 "id": index + 1,
                 "title": task.title,
-                "due_at": task.due_at.map(|due| wib(due).format("%Y-%m-%dT%H:%M").to_string()),
+                "starts_on": task.starts_on,
+                "due_at": task.due_at.map(minute),
                 "duration_min": task.duration_min,
-                "jadwal": task.scheduled_at.map(|start| wib(start).format("%Y-%m-%dT%H:%M").to_string()),
+                "jadwal": task.scheduled_at.map(minute),
                 "rutin": task.routine_id.is_some(),
             })
         })
@@ -66,7 +71,7 @@ pub fn build(
         .map(|message| format!("{}: {}", message.role, message.content))
         .collect();
     let payload = json!({
-        "sekarang": format!("{} {}", day_name(&local), local.format("%Y-%m-%dT%H:%M:%S%:z")),
+        "sekarang": format!("{} {}", day_name(&now), now.format("%Y-%m-%dT%H:%M:%S%:z")),
         "kalender": calendar(now),
         "tugas_aktif": active,
         "rutinitas": habits,

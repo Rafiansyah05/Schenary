@@ -1,10 +1,11 @@
 use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, NaiveTime, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
     model::{valid_priority, valid_title},
-    time::{from_wib, wib},
+    time::{Local, day_end, day_in, instant},
 };
 
 pub const DAYS_AHEAD: u64 = 6;
@@ -100,18 +101,18 @@ impl RoutinePatch {
 }
 
 impl Routine {
-    pub fn coming(&self, now: DateTime<Utc>) -> Vec<Occurrence> {
-        let today = wib(now).date_naive();
+    pub fn coming(&self, now: Local) -> Vec<Occurrence> {
+        let today = now.date_naive();
         let ahead = self.month_day.map_or(DAYS_AHEAD, |_| MONTH_AHEAD);
         (0..=ahead)
             .filter_map(|ahead| today.checked_add_days(Days::new(ahead)))
             .filter(|day| self.falls_on(*day))
             .map(|day| {
-                let starts_at = from_wib(day, self.start_time);
+                let starts_at = instant(day, self.start_time, now.timezone());
                 Occurrence {
                     day,
                     starts_at,
-                    due_at: due_at(starts_at, self.duration_min),
+                    due_at: due_at(starts_at, self.duration_min, now.timezone()),
                 }
             })
             .filter(|occurrence| occurrence.starts_at > now)
@@ -131,14 +132,14 @@ impl Routine {
     }
 }
 
-pub fn due_at(starts_at: DateTime<Utc>, minutes: i32) -> DateTime<Utc> {
-    let day_end = from_wib(wib(starts_at).date_naive(), NaiveTime::MIN) + Duration::minutes(1439);
-    day_end.max(starts_at + Duration::minutes(i64::from(minutes)))
+pub fn due_at(starts_at: DateTime<Utc>, minutes: i32, zone: Tz) -> DateTime<Utc> {
+    day_end(day_in(starts_at, zone), zone).max(starts_at + Duration::minutes(i64::from(minutes)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::time::wib;
 
     fn at(value: &str) -> DateTime<Utc> {
         format!("2026-12-{value}:00+07:00").parse().unwrap()
@@ -160,7 +161,7 @@ mod tests {
     fn hanya_hari_terpilih_yang_belum_lewat() {
         let days = |weekdays: &[i16], now: &str| -> Vec<u32> {
             routine(weekdays, "06:00", 30)
-                .coming(at(now))
+                .coming(wib(at(now)))
                 .iter()
                 .map(|occurrence| occurrence.day.day())
                 .collect()
@@ -178,7 +179,7 @@ mod tests {
                 ..routine(&[], "09:00", 60)
             };
             monthly
-                .coming(now.parse().unwrap())
+                .coming(wib(now.parse().unwrap()))
                 .iter()
                 .map(|occurrence| occurrence.day.to_string())
                 .collect()
@@ -218,9 +219,17 @@ mod tests {
 
     #[test]
     fn batasnya_akhir_hari_kecuali_melewati_tengah_malam() {
-        let due = |start: &str| routine(&[3], start, 60).coming(at("23T05:00"))[0].due_at;
+        let due = |start: &str| routine(&[3], start, 60).coming(wib(at("23T05:00")))[0].due_at;
         assert_eq!(due("06:00"), at("23T23:59"));
         assert_eq!(due("23:30"), at("24T00:30"));
+    }
+
+    #[test]
+    fn jamnya_mengikuti_zona_setempat() {
+        let now = at("23T05:00").with_timezone(&Tz::Asia__Makassar);
+        let next = &routine(&[4], "06:00", 60).coming(now)[0];
+        assert_eq!(next.starts_at, at("24T05:00"));
+        assert_eq!(next.due_at, at("24T22:59"));
     }
 
     #[test]

@@ -1,10 +1,12 @@
-use chrono::{DateTime, NaiveTime, Utc};
+use chrono::NaiveTime;
+use chrono_tz::Tz;
 use sqlx::{PgConnection, types::Json};
 use uuid::Uuid;
 
 use crate::domain::{
     scheduler::{BusyWindow, WorkWindow},
     settings::{Quiet, Settings, VOICE_NAME, Voice},
+    time::{DEFAULT_ZONE, Local},
 };
 
 #[derive(sqlx::FromRow)]
@@ -77,6 +79,29 @@ pub async fn quiet(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<Quiet> 
     )
 }
 
+pub async fn zone(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<Tz> {
+    let name: Option<String> =
+        sqlx::query_scalar("select timezone from settings where user_id = $1")
+            .bind(owner)
+            .fetch_optional(conn)
+            .await?;
+    Ok(name
+        .and_then(|name| name.parse().ok())
+        .unwrap_or(DEFAULT_ZONE))
+}
+
+pub async fn set_zone(conn: &mut PgConnection, owner: Uuid, zone: Tz) -> sqlx::Result<()> {
+    sqlx::query(
+        "insert into settings (user_id, timezone) values ($1, $2)
+         on conflict (user_id) do update set timezone = excluded.timezone",
+    )
+    .bind(owner)
+    .bind(zone.name())
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
 pub async fn voice(conn: &mut PgConnection, owner: Uuid) -> sqlx::Result<(String, Voice)> {
     let row: Option<(String, i16, i16)> = sqlx::query_as(
         "select voice_name, voice_rate, voice_pitch from settings where user_id = $1",
@@ -94,7 +119,7 @@ pub async fn save(
     conn: &mut PgConnection,
     owner: Uuid,
     settings: &Settings,
-    now: DateTime<Utc>,
+    now: Local,
 ) -> sqlx::Result<()> {
     sqlx::query(
         "insert into settings

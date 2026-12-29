@@ -1,29 +1,46 @@
-const ZONE = "Asia/Jakarta";
 const DAY_MS = 86_400_000;
+const FAR_DAYS = 300;
 
-const dateKey = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, dateStyle: "short" });
-const clock = new Intl.DateTimeFormat("id-ID", { timeZone: ZONE, hour: "2-digit", minute: "2-digit" });
-const shortDate = new Intl.DateTimeFormat("id-ID", {
-  timeZone: ZONE,
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-});
+const dayFormat = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("id-ID", { ...options, timeZone: "UTC" });
+const dayMonth = dayFormat({ day: "numeric", month: "short" });
+const shortDate = dayFormat({ weekday: "short", day: "numeric", month: "short" });
+const farDate = dayFormat({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const longDate = dayFormat({ weekday: "long", day: "numeric", month: "short" });
 
-const longDate = new Intl.DateTimeFormat("id-ID", {
-  timeZone: ZONE,
-  weekday: "long",
-  day: "numeric",
-  month: "short",
-});
-const dayMonth = new Intl.DateTimeFormat("id-ID", { timeZone: ZONE, day: "numeric", month: "short" });
+function formatsIn(timeZone: string) {
+  return {
+    timeZone,
+    dateKey: new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }),
+    clock: new Intl.DateTimeFormat("id-ID", { timeZone, hour: "2-digit", minute: "2-digit" }),
+    name: new Intl.DateTimeFormat("id-ID", { timeZone, timeZoneName: "short" }),
+  };
+}
+
+let formats: ReturnType<typeof formatsIn> | undefined;
+
+export function deviceZone() {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function local() {
+  const zone = deviceZone();
+  if (formats?.timeZone === zone) return formats;
+  formats = formatsIn(zone);
+  return formats;
+}
+
+export function zoneName() {
+  const { name, timeZone } = local();
+  return name.formatToParts().find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
+}
 
 export function today() {
-  return dateKey.format(new Date());
+  return local().dateKey.format(new Date());
 }
 
 export function dayOf(iso: string) {
-  return dateKey.format(new Date(iso));
+  return local().dateKey.format(new Date(iso));
 }
 
 export function addDays(day: string, count: number) {
@@ -43,7 +60,7 @@ export function weekRange(monday: string) {
 }
 
 export function timeOf(iso: string) {
-  return clock.format(new Date(iso));
+  return local().clock.format(new Date(iso));
 }
 
 export function timeRange(from: string, to: string) {
@@ -57,7 +74,7 @@ export function momentInline(iso: string) {
 export function dayName(day: string) {
   const days = (Date.parse(day) - Date.parse(today())) / DAY_MS;
   const names: Record<number, string> = { [-1]: "Kemarin", 0: "Hari ini", 1: "Besok" };
-  return names[days] ?? shortDate.format(new Date(day));
+  return names[days] ?? (Math.abs(days) > FAR_DAYS ? farDate : shortDate).format(new Date(day));
 }
 
 export function moment(iso: string) {
@@ -75,13 +92,11 @@ export function duration(minutes: number) {
 }
 
 export function toInput(iso: string | null) {
-  if (!iso) return "";
-  const at = new Date(iso);
-  return `${dateKey.format(at)}T${clock.format(at).replace(".", ":")}`;
+  return iso ? `${dayOf(iso)}T${timeOf(iso).replace(".", ":")}` : "";
 }
 
 export function fromInput(value: string) {
-  return value ? new Date(`${value}:00+07:00`).toISOString() : null;
+  return value ? new Date(value).toISOString() : null;
 }
 
 const money = new Intl.NumberFormat("id-ID", {

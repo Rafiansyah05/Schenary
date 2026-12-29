@@ -3,7 +3,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer};
 use uuid::Uuid;
 
@@ -25,6 +25,8 @@ pub struct ListQuery {
 pub struct PatchInput {
     title: Option<String>,
     #[serde(default, deserialize_with = "present")]
+    starts_on: Option<Option<NaiveDate>>,
+    #[serde(default, deserialize_with = "present")]
     due_at: Option<Option<DateTime<Utc>>>,
     #[serde(default, deserialize_with = "present")]
     fixed_start: Option<Option<DateTime<Utc>>>,
@@ -33,9 +35,9 @@ pub struct PatchInput {
     status: Option<TaskStatus>,
 }
 
-fn present<'de, D: Deserializer<'de>>(
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<Option<DateTime<Utc>>>, D::Error> {
+) -> Result<Option<Option<T>>, D::Error> {
     Option::deserialize(deserializer).map(Some)
 }
 
@@ -61,6 +63,7 @@ impl TryFrom<PatchInput> for TaskPatch {
         }
         Ok(Self {
             title,
+            starts_on: input.starts_on,
             due_at: input.due_at,
             fixed_start: input.fixed_start,
             duration_min: input.duration_min,
@@ -87,7 +90,8 @@ pub async fn update(
 ) -> Result<Json<Answer>, AppError> {
     let patch = TaskPatch::try_from(input)?;
     let mut conn = state.pool.acquire().await?;
-    services::plan::update(&mut conn, state.owner, id, &patch, Utc::now())
+    let now = state.now(&mut conn).await?;
+    services::plan::update(&mut conn, state.owner, id, &patch, now)
         .await
         .map(Json)
 }
@@ -97,7 +101,8 @@ pub async fn remove(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
     let mut conn = state.pool.acquire().await?;
-    services::plan::remove(&mut conn, state.owner, id, Utc::now()).await?;
+    let now = state.now(&mut conn).await?;
+    services::plan::remove(&mut conn, state.owner, id, now).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
